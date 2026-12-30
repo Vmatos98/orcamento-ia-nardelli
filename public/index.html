@@ -5,7 +5,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Orçamento — Nardelli Usinagem</title>
-  <link rel="stylesheet" href="/css/style.css">
+  <link rel="stylesheet" href="/css/style.css?v=20261230d">
 </head>
 
 <body>
@@ -1115,204 +1115,69 @@
 
     <!-- ===================== TAB 2: CHATBOT & REGISTRO DE CONVERSAS ===================== -->
     <section id="tab-chatbot" class="tab-panel">
-      <!-- TELA CHEIA: CONFIGURAR CONEXÃO WHATSAPP (EXIBIDA ENQUANTO NÃO HOUVER CONTA CONECTADA) -->
-      <div id="chatbotSemConexaoView">
-        <div class="card chatbot-setup-hero">
-          <div class="chatbot-setup-icon">💬</div>
-          <h2 style="justify-content:center; font-size:19px; margin:0 0 8px;">Conecte seu WhatsApp Business para iniciar
-            o Chatbot</h2>
-          <p style="font-size:13px; color:var(--texto-suave); max-width:620px; margin:0 auto 18px; line-height:1.5;">
-            Nenhuma conta WhatsApp está conectada via <b>Automatas Hub</b>. Informe abaixo o Token de Login, a API Key e
-            a URL de Webhook do projeto para vincular seu número com segurança pelo portal da Automatas.
-          </p>
-
-          <div style="display:flex; justify-content:center; margin-bottom:14px;">
-            <label
-              style="display:inline-flex; align-items:center; gap:7px; font-size:12px; color:var(--azul-esc); background:#F8FAFC; border:1px solid var(--linha); padding:7px 12px; border-radius:6px; cursor:pointer;">
-              <input type="checkbox" id="chkCoexistenciaSetup" checked
-                onchange="sincronizarCheckCoexistencia(this.checked)">
-              <span><b>Modo Coexistência:</b> manter WhatsApp Business App funcionando no celular junto com a Cloud
-                API</span>
-            </label>
-          </div>
-
-          <div style="display:flex; justify-content:center; align-items:center; gap:10px; flex-wrap:wrap;">
-            <button type="button" id="btnConectarFacebookHero" class="btn btn-facebook"
-              style="padding:10px 20px; font-size:13px;" onclick="conectarWhatsappComFacebook()" disabled>
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                <path
-                  d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z" />
-              </svg>
-              Conectar WhatsApp com Facebook
+      <!-- Barra compacta de status, novo número e switch do modo de testes -->
+      <div class="card chat-toolbar-card">
+        <div class="chat-toolbar-inner">
+          <div class="chat-toolbar-group">
+            <button type="button" id="btnStatusWhatsappChat" class="chat-status-btn is-disconnected"
+              onclick="irParaConfiguracao('whatsapp')"
+              title="Ver detalhes e configurações da conexão em Configurações → WhatsApp & Hub">
+              <span class="status-dot"></span>
+              <span id="btnStatusWhatsappChatLabel">Verificando status...</span>
+            </button>
+            <button type="button" id="btnAdicionarNumeroChat" class="btn btn-facebook"
+              style="padding:7px 13px; font-size:11px;" onclick="conectarWhatsappComFacebook()"
+              title="Abrir portal oficial do Automatas Hub para conectar um novo número">
+              + Adicionar Novo Número
             </button>
           </div>
 
-          <div id="chatbotSetupFeedback"
-            style="display:none; max-width:640px; margin:16px auto 0; padding:10px 14px; border-radius:4px; font-size:12px; text-align:left;">
+          <div class="chat-toolbar-group">
+            <label class="toggle-switch-wrap"
+              title="Quando ativado, o bot responde somente aos números cadastrados na lista de testes">
+              <span class="toggle-switch">
+                <input type="checkbox" id="chkModoSomenteTeste" data-whitelist-chk
+                  onchange="alternarModoTesteChatbot(this.checked)">
+                <span class="toggle-slider"></span>
+              </span>
+              <span class="toggle-switch-label">Modo de Testes</span>
+            </label>
+            <button type="button" id="btnIrNumerosPermitidosChat" class="btn btn-test-whitelist-jump"
+              style="display:none;" onclick="irParaConfiguracao('contatos-teste')">
+              🧪 Números Permitidos (0)
+            </button>
           </div>
+        </div>
+        <div id="chatbotMetaFeedback"
+          style="display:none; margin-top:10px; padding:8px 12px; border-radius:4px; font-size:12px;"></div>
+      </div>
 
-          <!-- Modo Único: Conectar via Automatas Tech Hub (Token JWT + API Key + Webhook) -->
-          <div class="chatbot-manual-details"
-            style="margin-top:16px; text-align:left; border-left:4px solid #2563EB; background:#F8FAFC;">
-            <div
-              style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
-              <b style="font-size:12px; color:#1E40AF;">🔗 Conectar via Automatas Tech Hub (Token + API Key +
-                Webhook)</b>
-              <span id="setupHubLoginStatusBadge" class="badge"
-                style="background:#FEF3C7; color:#92400E; border:1px solid #FDE68A; font-size:10px;">🔒 Informe o Token
-                JWT ou API Key</span>
-            </div>
-            <p style="font-size:11px; color:var(--texto-suave); margin:0 0 10px;">
-              Em <b>automatas.tech/app → Projetos &amp; API</b>, gere o <b>Token de Login (JWT)</b> para liberar o
-              Embedded Signup do Facebook e a <b>API Key</b> para enviar/receber dados do WhatsApp pelo Hub.
-            </p>
-            <div class="grid grid-2">
-              <label class="field"><span>Token de Login / Embedded (JWT — libera botão Facebook)</span>
-                <input id="setupHubLoginJwt" type="password" placeholder="eyJhbGciOi..."
-                  oninput="sincronizarCamposHubUI('setup')">
-              </label>
-              <label class="field"><span>API Key do Projeto (aut_live_... — acesso à API WhatsApp)</span>
-                <input id="setupHubApiKey" type="password" placeholder="aut_live_..."
-                  oninput="sincronizarCamposHubUI('setup')">
-                <small id="setupHubApiKeyHint" style="font-size:10px; color:var(--texto-suave); display:none;"></small>
-              </label>
-            </div>
-            <div style="margin-top:10px;">
-              <label class="field"><span>URL do Webhook deste sistema (Recebimento WhatsApp)</span>
-                <div style="display:flex; gap:6px; align-items:center;">
-                  <input id="setupHubWebhookUrl" placeholder="https://orcamento.nardelliusinagem.com/api/webhook/meta"
-                    style="flex:1;" oninput="sincronizarCamposHubUI('setup')">
-                  <button type="button" class="btn btn-ghost"
-                    style="padding:6px 10px; font-size:11px; white-space:nowrap;"
-                    onclick="copiarWebhookMetaUrl('setup')">📋 Copiar</button>
-                </div>
-              </label>
-            </div>
-            <details style="margin-top:10px;">
-              <summary style="cursor:pointer; font-size:11px; color:var(--texto-suave); font-weight:600;">⚙️ Endpoints
-                do Hub Automatas (opcional)</summary>
-              <div class="grid grid-2" style="margin-top:8px;">
-                <label class="field"><span>URL da API do Hub (Automatas Backend)</span>
-                  <input id="setupHubUrl" value="https://api.automatas.tech" placeholder="https://api.automatas.tech"
-                    oninput="sincronizarCamposHubUI('setup')">
-                </label>
-                <label class="field"><span>URL do Site Automatas (Portal /conectar)</span>
-                  <input id="setupHubSiteUrl" value="https://automatas.tech" placeholder="https://automatas.tech"
-                    oninput="sincronizarCamposHubUI('setup')">
-                </label>
-              </div>
-            </details>
-            <div style="margin-top:12px; display:flex; justify-content:flex-end; gap:8px; flex-wrap:wrap;">
-              <button type="button" class="btn btn-ghost" style="padding:7px 12px; font-size:12px;"
-                onclick="salvarESincronizarHub('setup')">💾 Salvar &amp; Sincronizar Hub</button>
-              <button type="button" id="btnConectarAutomatasSetup" class="btn btn-facebook"
-                style="padding:7px 14px; font-size:12px;" onclick="abrirConectarAutomatasHub('setup')" disabled>📘
-                Conectar WhatsApp via Automatas Hub</button>
-            </div>
-          </div>
-
-          <!-- Pré-configuração da Lista de Contatos de Teste antes de conectar -->
-          <div class="chatbot-manual-details" style="margin-top:14px; text-align:left; border-left:4px solid #D97706;">
-            <div
-              style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
-              <b style="font-size:12px; color:var(--azul-esc);">🧪 Contatos Permitidos para Teste (Whitelist)</b>
-              <div style="display:flex; align-items:center; gap:8px;">
-                <span data-whitelist-badge class="badge badge-manual">🌐 Modo Aberto</span>
-                <label
-                  style="display:flex; align-items:center; gap:5px; font-size:11px; font-weight:700; cursor:pointer; color:var(--azul-esc);">
-                  <input type="checkbox" data-whitelist-chk onchange="alternarModoTesteChatbot(this.checked)">
-                  Ativar filtro de teste
-                </label>
-              </div>
-            </div>
-            <p style="font-size:11px; color:var(--texto-suave); margin:0 0 10px;">
-              Cadastre aqui os números permitidos antes mesmo de conectar seu WhatsApp pessoal. Quando ativado, qualquer
-              outro contato será totalmente ignorado.
-            </p>
-            <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
-              <input id="inpContatoTesteNomeSetup" placeholder="Nome (ex: Meu WhatsApp)"
-                style="flex:1 1 160px; padding:7px 10px; border:1px solid var(--linha); border-radius:4px; font-size:12px;">
-              <input id="inpContatoTesteTelefoneSetup" placeholder="Telefone com DDD (ex: 79999998888)"
-                style="flex:1 1 190px; padding:7px 10px; border:1px solid var(--linha); border-radius:4px; font-size:12px;"
-                onkeydown="if(event.key==='Enter') adicionarContatoTesteChatbot('setup')">
-              <button type="button" class="btn btn-primary" style="padding:7px 12px; font-size:12px;"
-                onclick="adicionarContatoTesteChatbot('setup')">+ Adicionar</button>
-            </div>
-            <div data-whitelist-list class="wa-accounts-list" style="margin-top:10px;"></div>
+      <!-- Estado vazio (sem número WhatsApp conectado) -->
+      <div id="chatbotSemConexaoView">
+        <div class="card chatbot-setup-hero">
+          <div class="chatbot-setup-icon">💬</div>
+          <h2 style="justify-content:center; font-size:19px; margin:0 0 8px;">Nenhum número WhatsApp conectado ainda</h2>
+          <p style="font-size:13px; color:var(--texto-suave); max-width:560px; margin:0 auto 20px; line-height:1.5;">
+            Configure as credenciais do <b>Automatas Hub</b> em <b>Configurações → WhatsApp &amp; Hub</b> ou clique
+            abaixo para conectar um número WhatsApp Business.
+          </p>
+          <div style="display:flex; justify-content:center; align-items:center; gap:10px; flex-wrap:wrap;">
+            <button type="button" class="btn btn-ghost" style="padding:9px 16px; font-size:12px;"
+              onclick="irParaConfiguracao('whatsapp')">⚙️ Ir para Configurações do Hub</button>
+            <button type="button" id="btnConectarFacebookHero" class="btn btn-facebook"
+              style="padding:9px 18px; font-size:12px;" onclick="conectarWhatsappComFacebook()">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <path
+                  d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z" />
+              </svg>
+              Conectar Número WhatsApp
+            </button>
           </div>
         </div>
       </div>
 
       <!-- TELA DE CONVERSAS & OPERAÇÃO (LIBERADA APÓS CONECTAR UMA CONTA WHATSAPP) -->
       <div id="chatbotConversasView" style="display:none;">
-        <!-- Barra de Conexão Facebook / Meta WhatsApp Oficial -->
-        <div class="card chatbot-meta-card">
-          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
-            <div>
-              <h2 style="margin:0 0 4px;"><span class="dot"></span>WhatsApp conectado via Automatas Hub</h2>
-              <div id="chatbotMetaStatusResumo" style="font-size:12px; color:var(--texto-suave);">
-                Verificando número conectado...
-              </div>
-            </div>
-            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-              <label
-                style="display:flex; align-items:center; gap:5px; font-size:11px; color:var(--texto-suave); cursor:pointer;"
-                title="Permite conectar um número já em uso no WhatsApp Business App sem desconectar o celular">
-                <input type="checkbox" id="chkCoexistenciaChatbot" checked
-                  onchange="sincronizarCheckCoexistencia(this.checked)">
-                Coexistência (App + Cloud API)
-              </label>
-              <button type="button" class="btn btn-facebook" onclick="conectarWhatsappComFacebook()"
-                title="Abrir portal oficial do Automatas Hub para vincular outro número do WhatsApp Business">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                  <path
-                    d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z" />
-                </svg>
-                + Adicionar Número via Facebook
-              </button>
-            </div>
-          </div>
-          <div id="chatbotMetaFeedback"
-            style="display:none; margin-top:10px; padding:8px 12px; border-radius:4px; font-size:12px;"></div>
-          <div id="listaContasWhatsappChatbot" class="wa-accounts-list" style="margin-top:10px;"></div>
-        </div>
-
-        <!-- Filtro de Contatos Permitidos (Modo Teste em número compartilhado) -->
-        <div class="card chatbot-whitelist-card">
-          <div
-            style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:10px;">
-            <div>
-              <h2 style="margin:0 0 3px;"><span class="dot"></span>Contatos Permitidos para Teste (Whitelist)</h2>
-              <p style="margin:0; font-size:11px; color:var(--texto-suave);">
-                Quando ativado, o bot responde <b>somente</b> aos números desta lista (como número de testes) e
-                <b>ignora totalmente</b> qualquer outro contato sem marcar como lido ou responder.
-              </p>
-            </div>
-            <div style="display:flex; align-items:center; gap:10px;">
-              <span id="badgeModoTesteChatbot" data-whitelist-badge class="badge badge-manual">🌐 Modo Aberto</span>
-              <label
-                style="display:flex; align-items:center; gap:6px; font-size:12px; font-weight:700; cursor:pointer; color:var(--azul-esc);">
-                <input type="checkbox" id="chkModoSomenteTeste" data-whitelist-chk
-                  onchange="alternarModoTesteChatbot(this.checked)">
-                Ativar filtro de teste
-              </label>
-            </div>
-          </div>
-
-          <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
-            <input id="inpContatoTesteNome" placeholder="Nome / identificação (ex: Meu WhatsApp)"
-              style="flex:1 1 180px; padding:7px 10px; border:1px solid var(--linha); border-radius:4px; font-size:12px;">
-            <input id="inpContatoTesteTelefone" placeholder="Telefone com DDD (ex: 79999998888)"
-              style="flex:1 1 200px; padding:7px 10px; border:1px solid var(--linha); border-radius:4px; font-size:12px;"
-              onkeydown="if(event.key==='Enter') adicionarContatoTesteChatbot('chatbot')">
-            <button type="button" class="btn btn-primary" style="padding:7px 14px; font-size:12px;"
-              onclick="adicionarContatoTesteChatbot('chatbot')">+ Adicionar Contato de Teste</button>
-          </div>
-
-          <div id="listaContatosTesteChatbot" data-whitelist-list class="wa-accounts-list" style="margin-top:10px;">
-          </div>
-        </div>
-
         <div class="card">
           <h2><span class="dot"></span>Chatbot & Registro de Conversas</h2>
           <p style="font-size:12px; color:var(--texto-suave); margin:0 0 16px;">
@@ -1371,63 +1236,6 @@
               </div>
             </div>
           </div>
-        </div>
-
-        <!-- Guia de Webhooks de Entrada: Meta API Oficial, Chatbot & Site Oficial -->
-        <div class="grid grid-2">
-          <!-- Webhook Oficial Meta Cloud API -->
-          <div class="card">
-            <h2><span class="dot"></span>Webhook Oficial Meta WhatsApp Cloud API</h2>
-            <p style="font-size:12px; color:var(--texto-suave); margin-bottom:10px;">
-              Endpoint oficial (<code>GET</code> verificação + <code>POST</code> mensagens, áudios, vídeos, imagens e
-              ecos de coexistência) com validação HMAC-SHA256 e deduplicação automática.
-            </p>
-            <div
-              style="background:#0F3A5C; color:#dbe8f0; padding:10px 14px; border-radius:3px; font-size:12px; margin-bottom:8px;">
-              GET / POST <b id="displayWebhookMetaUrl">http://localhost:3005/api/webhook/meta</b>
-            </div>
-            <div style="font-size:11px; color:var(--texto-suave);">
-              Inbound alternativo (Typebot/n8n): <code
-                id="displayWebhookChatbotUrl">http://localhost:3005/api/inbound/chatbot</code>
-            </div>
-          </div>
-
-          <!-- Webhook Site Oficial nardelliusinagem.com/orcamento -->
-          <div class="card">
-            <h2><span class="dot"></span>Webhook do Site (nardelliusinagem.com/orcamento)</h2>
-            <p style="font-size:12px; color:var(--texto-suave); margin-bottom:10px;">
-              Recebe solicitações diretas do formulário do site com fotos, vídeos e tipos de peças.
-            </p>
-            <div
-              style="background:#0F3A5C; color:#dbe8f0; padding:10px 14px; border-radius:3px; font-size:12px; margin-bottom:12px;">
-              POST <b id="displayWebhookSiteUrl">http://localhost:3213/api/webhook/site</b>
-            </div>
-            <button type="button" class="btn btn-ghost" style="padding:6px 12px; font-size:11px;"
-              onclick="abrirModalSimuladorSite()">🌐 Testar / Simular Envio do Site</button>
-          </div>
-        </div>
-      </div>
-
-      <!-- Log de Eventos do Webhook (Diagnóstico em Tempo Real) -->
-      <div class="card" style="margin-top:16px;">
-        <div
-          style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:10px;">
-          <div>
-            <h2 style="margin:0 0 3px;"><span class="dot"></span>📡 Log de Eventos do Webhook (Diagnóstico em Tempo Real)</h2>
-            <p id="webhookMetaLogsHint" style="margin:0; font-size:11px; color:var(--texto-suave);">
-              Mostra os últimos 80 eventos recebidos e enviados (<code>/api/webhook/meta</code>, <code>/api/webhook/site</code> e envios para Automatas Hub / Meta).
-            </p>
-          </div>
-          <div style="display:flex; gap:8px; flex-wrap:wrap;">
-            <button type="button" class="btn btn-ghost" style="padding:5px 11px; font-size:11px;"
-              onclick="carregarLogsWebhookMeta()">↻ Atualizar</button>
-            <button type="button" class="btn btn-ghost" style="padding:5px 11px; font-size:11px; color:#B91C1C;"
-              onclick="limparLogsWebhookMeta()">🗑️ Limpar</button>
-          </div>
-        </div>
-        <div id="webhookMetaLogsBody"
-          style="font-size:11px; color:var(--texto-suave); max-height:320px; overflow-y:auto; border:1px solid var(--linha); border-radius:4px; padding:10px; background:#F8FAFC;">
-          Carregando logs do webhook...
         </div>
       </div>
     </section>
@@ -1616,252 +1424,348 @@
       </div>
     </section>
 
-    <!-- ===================== TAB 6: CONFIGURAÇÕES (Fiel ao modelo.html) ===================== -->
+    <!-- ===================== TAB 6: CONFIGURAÇÕES (Menu lateral por categoria) ===================== -->
     <section id="tab-config" class="tab-panel">
-      <div class="card">
-        <h2><span class="dot"></span>Dados da empresa</h2>
-        <div class="grid grid-2">
-          <label class="field"><span>Nome da empresa</span><input id="cfgNomeEmpresa"></label>
-          <label class="field"><span>Cidade / estado</span><input id="cfgCidade"></label>
-        </div>
-      </div>
-
-      <div class="card">
-        <h2><span class="dot"></span>Margem sobre insumos (matéria-prima)</h2>
-        <div class="grid grid-3" style="max-width:520px;">
-          <label class="field"><span>Despesas fixas %</span><input id="cfgDespFixasInsumo" type="number"
-              step="0.01"></label>
-          <label class="field"><span>Imposto %</span><input id="cfgImpostoInsumo" type="number" step="0.01"></label>
-          <label class="field"><span>Lucro %</span><input id="cfgLucroInsumo" type="number" step="0.01"></label>
-        </div>
-        <p style="font-size:12px; color:var(--texto-suave); margin-top:8px;">Fórmula: valor = custo insumos ÷ (1 − soma
-          dos três percentuais).</p>
-      </div>
-
-      <div class="card">
-        <h2><span class="dot"></span>Margem sobre mão de obra / hora máquina</h2>
-        <div class="grid grid-3" style="max-width:520px;">
-          <label class="field"><span>Despesas fixas %</span><input id="cfgDespFixasMO" type="number"
-              step="0.01"></label>
-          <label class="field"><span>Imposto %</span><input id="cfgImpostoMO" type="number" step="0.01"></label>
-          <label class="field"><span>Lucro %</span><input id="cfgLucroMO" type="number" step="0.01"></label>
-        </div>
-      </div>
-
-      <div class="card">
-        <h2><span class="dot"></span>Frete, desconto e juros</h2>
-        <div class="grid grid-3" style="max-width:520px;">
-          <label class="field"><span>Custo por km (R$)</span><input id="cfgCustoKm" type="number" step="0.01"></label>
-          <label class="field"><span>Margem p/ desconto %</span><input id="cfgMargemDesconto" type="number"
-              step="0.01"></label>
-          <label class="field"><span>Juros médio mensal %</span><input id="cfgJurosMensal" type="number"
-              step="0.01"></label>
-        </div>
-      </div>
-
-      <!-- Configuração de IA via OpenRouter (Sistema Roteador + Claude 3.5 Sonnet) -->
-      <div class="card">
-        <h2><span class="dot"></span>Modelos de IA (OpenRouter)</h2>
-        <div class="grid grid-2">
-          <label class="field"><span>Chave de API OpenRouter (sk-or-v1-...)</span>
-            <div style="display:flex; gap:6px;">
-              <input id="cfgOpenrouterKey" type="password" placeholder="sk-or-v1-xxxxxxxx">
-              <button type="button" class="btn btn-ghost" style="padding:6px 12px;"
-                onclick="testarChaveOpenRouter()">Testar</button>
-            </div>
-          </label>
-          <label class="field"><span>Modelo de Geração Principal (Anthropic: Claude Sonnet 5.5)</span>
-            <input id="cfgModeloGerador" value="anthropic/claude-sonnet-5.5">
-          </label>
-          <label class="field"><span>Modelo Roteador JEV (Triagem Rápida)</span>
-            <input id="cfgModeloRoteador" value="google/gemini-2.5-flash">
-          </label>
-          <label class="field"><span>Modelo de Contingência / Fallback (Qwen 3.8 Pro)</span>
-            <input id="cfgModeloEconomico" value="qwen/qwen3.8-max-prime">
-          </label>
-          <label class="field" style="grid-column:span 2;"><span>Modelo Econômico de Aprendizado (Analisa V1 da IA vs.
-              Último Aprovado)</span>
-            <input id="cfgModeloAnaliseAprendizado" value="google/gemini-2.5-flash"
-              placeholder="google/gemini-2.5-flash">
-          </label>
-        </div>
-        <div id="openrouterTesteStatus"
-          style="display:none; margin-top:10px; padding:8px 12px; border-radius:4px; font-size:12px;"></div>
-        <p style="font-size:12px; color:var(--texto-suave); margin-top:8px;">
-          O sistema opera prioritariamente com Anthropic Claude Sonnet 5.5. Quando um orçamento é aprovado, o modelo
-          econômico compara a 1ª versão com a versão final aprovada e gera um resumo de lições para evitar repetir erros
-          no futuro.
-        </p>
-        <div style="margin-top:12px; padding-top:10px; border-top:1px dashed var(--linha);">
-          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
-            <b style="font-size:12px; color:var(--azul);">🧠 Últimas Lições Aprendidas pelo Modelo Econômico</b>
-            <button type="button" class="btn btn-ghost" style="padding:3px 9px; font-size:10px;"
-              onclick="carregarLicoesAprendidasConfig()">↻ Atualizar</button>
+      <div class="config-layout">
+        <aside class="config-sidebar">
+          <div class="config-sidebar-title">Configurações</div>
+          <div class="config-nav-list">
+            <button type="button" class="config-nav-btn active" data-config-section="empresa"
+              onclick="showConfigSection('empresa')">🏢 Empresa &amp; Margens</button>
+            <button type="button" class="config-nav-btn" data-config-section="ia"
+              onclick="showConfigSection('ia')">🤖 Inteligência Artificial</button>
+            <button type="button" class="config-nav-btn" data-config-section="whatsapp"
+              onclick="showConfigSection('whatsapp')">💬 WhatsApp &amp; Hub</button>
+            <button type="button" class="config-nav-btn" data-config-section="contatos-teste"
+              onclick="showConfigSection('contatos-teste')">🧪 Contatos de Teste</button>
+            <button type="button" class="config-nav-btn" data-config-section="webhooks"
+              onclick="showConfigSection('webhooks')">🔗 Webhooks &amp; Logs</button>
+            <button type="button" class="config-nav-btn" data-config-section="banco"
+              onclick="showConfigSection('banco')">🗄️ Banco de Dados</button>
+            <button type="button" class="config-nav-btn" data-config-section="usuarios"
+              onclick="showConfigSection('usuarios')">👥 Usuários</button>
           </div>
-          <div id="painelLicoesAprendidasConfig" style="font-size:12px; color:var(--texto-suave);">Carregando lições
-            aprendidas...</div>
-        </div>
-      </div>
+        </aside>
 
-      <!-- Integração WhatsApp (Automatas Hub) & Chatbot IA (JEV) -->
-      <div class="card">
-          <div
-            style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
-            <h2 style="margin:0;"><span class="dot"></span>WhatsApp (Automatas Hub) &amp; Chatbot IA (JEV)</h2>
-            <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
-              <button type="button" id="btnConectarFacebookConfig" class="btn btn-facebook"
-                style="padding:6px 12px; font-size:11px;" onclick="conectarWhatsappComFacebook()" disabled>
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                  <path
-                    d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z" />
-                </svg>
-                Conectar WhatsApp com Facebook
-              </button>
-              <button type="button" class="btn btn-ghost" style="padding:5px 12px; font-size:11px; font-weight:700;"
-                onclick="testarConexaoMetaAPI()">🔌 Testar Conexão Hub</button>
-            </div>
-          </div>
-          <p style="font-size:12px; color:var(--texto-suave); margin-bottom:12px;">
-            A comunicação com a Meta é feita inteiramente pelo <b>Automatas Hub</b>. Informe o <b>Token de Login
-              (JWT)</b>
-            para liberar o Embedded Signup do Facebook, a <b>API Key</b> para enviar/receber mensagens do WhatsApp e o
-            <b>Webhook</b> deste sistema para receber eventos.
-          </p>
-          <div class="grid grid-2">
-            <label class="field"><span>Token de Login / Embedded (JWT — libera login)</span>
-              <input id="cfgAutomatasLoginJwt" type="password" placeholder="eyJhbGciOi..."
-                oninput="sincronizarCamposHubUI('config')">
-            </label>
-            <label class="field"><span>API Key do Projeto (aut_live_... — acesso à API WhatsApp)</span>
-              <input id="cfgAutomatasApiKey" type="password" placeholder="aut_live_..."
-                oninput="sincronizarCamposHubUI('config')">
-            </label>
-            <label class="field" style="grid-column:1 / -1;"><span>Webhook URL deste sistema (WhatsApp
-                Recebimento)</span>
-              <div style="display:flex; gap:6px; align-items:center;">
-                <input id="cfgAutomatasWebhookUrl" placeholder="https://orcamento.nardelliusinagem.com/api/webhook/meta"
-                  style="flex:1;" oninput="sincronizarCamposHubUI('config')">
-                <button type="button" class="btn btn-ghost" style="padding:5px 9px; font-size:11px; white-space:nowrap;"
-                  onclick="copiarWebhookMetaUrl('config')">📋 Copiar</button>
+        <div class="config-content">
+          <!-- Seção: Empresa & Margens -->
+          <div id="cfg-sec-empresa" class="config-section active">
+            <div class="card">
+              <h2><span class="dot"></span>Dados da empresa</h2>
+              <div class="grid grid-2">
+                <label class="field"><span>Nome da empresa</span><input id="cfgNomeEmpresa"></label>
+                <label class="field"><span>Cidade / estado</span><input id="cfgCidade"></label>
               </div>
-            </label>
-            <label class="field"><span>Chave API Groq (Transcrição Áudio/Vídeo Whisper)</span>
-              <input id="cfgGroqApiKey" type="password" placeholder="gsk_...">
-            </label>
-            <label class="field"><span>Tempo de Debounce de Mensagens (ms)</span>
-              <input id="cfgChatbotDebounceMs" type="number" step="500" value="6000" placeholder="6000">
-            </label>
-          </div>
-          <details style="margin-top:8px;">
-            <summary style="cursor:pointer; font-size:11px; color:var(--texto-suave); font-weight:600;">⚙️ Endpoints do
-              Hub Automatas (opcional)</summary>
-            <div class="grid grid-2" style="margin-top:8px;">
-              <label class="field"><span>Automatas Hub API URL</span>
-                <input id="cfgAutomatasHubUrl" value="https://api.automatas.tech"
-                  placeholder="https://api.automatas.tech" oninput="sincronizarCamposHubUI('config')">
-              </label>
-              <label class="field"><span>Automatas Site URL (Portal /conectar)</span>
-                <input id="cfgAutomatasSiteUrl" value="https://automatas.tech" placeholder="https://automatas.tech"
-                  oninput="sincronizarCamposHubUI('config')">
-              </label>
             </div>
-          </details>
-          <div style="margin-top:10px; display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-            <span id="cfgHubLoginStatusBadge" class="badge"
-              style="background:#FEF3C7; color:#92400E; border:1px solid #FDE68A; font-size:10px;">🔒 Informe o Token
-              JWT
-              ou API Key</span>
-            <button type="button" class="btn btn-ghost" style="padding:5px 11px; font-size:11px;"
-              onclick="salvarESincronizarHub('config')">🔗 Salvar &amp; Sincronizar Automatas Hub</button>
-            <button type="button" id="btnConectarAutomatasConfig" class="btn btn-facebook"
-              style="padding:5px 11px; font-size:11px;" onclick="abrirConectarAutomatasHub('config')" disabled>📘
-              Conectar
-              via Portal Automatas Hub</button>
-          </div>
-          <div id="metaTesteStatus"
-            style="display:none; margin-top:10px; padding:8px 12px; border-radius:4px; font-size:12px;"></div>
-          <div id="listaContasWhatsappConfig" class="wa-accounts-list" style="margin-top:12px;"></div>
 
-          <div style="margin-top:14px; padding-top:12px; border-top:1px dashed var(--linha);">
-            <div
-              style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:8px;">
-              <b style="font-size:12px; color:var(--azul-esc);">🧪 Contatos Permitidos para Teste (Whitelist do
-                WhatsApp)</b>
-              <div style="display:flex; align-items:center; gap:8px;">
-                <span data-whitelist-badge class="badge badge-manual">🌐 Modo Aberto</span>
-                <label
-                  style="display:flex; align-items:center; gap:5px; font-size:11px; font-weight:700; cursor:pointer; color:var(--azul-esc);">
-                  <input type="checkbox" data-whitelist-chk onchange="alternarModoTesteChatbot(this.checked)">
-                  Responder somente esta lista
+            <div class="card">
+              <h2><span class="dot"></span>Margem sobre insumos (matéria-prima)</h2>
+              <div class="grid grid-3" style="max-width:520px;">
+                <label class="field"><span>Despesas fixas %</span><input id="cfgDespFixasInsumo" type="number"
+                    step="0.01"></label>
+                <label class="field"><span>Imposto %</span><input id="cfgImpostoInsumo" type="number" step="0.01"></label>
+                <label class="field"><span>Lucro %</span><input id="cfgLucroInsumo" type="number" step="0.01"></label>
+              </div>
+              <p style="font-size:12px; color:var(--texto-suave); margin-top:8px;">Fórmula: valor = custo insumos ÷ (1 − soma
+                dos três percentuais).</p>
+            </div>
+
+            <div class="card">
+              <h2><span class="dot"></span>Margem sobre mão de obra / hora máquina</h2>
+              <div class="grid grid-3" style="max-width:520px;">
+                <label class="field"><span>Despesas fixas %</span><input id="cfgDespFixasMO" type="number"
+                    step="0.01"></label>
+                <label class="field"><span>Imposto %</span><input id="cfgImpostoMO" type="number" step="0.01"></label>
+                <label class="field"><span>Lucro %</span><input id="cfgLucroMO" type="number" step="0.01"></label>
+              </div>
+            </div>
+
+            <div class="card">
+              <h2><span class="dot"></span>Frete, desconto e juros</h2>
+              <div class="grid grid-3" style="max-width:520px;">
+                <label class="field"><span>Custo por km (R$)</span><input id="cfgCustoKm" type="number" step="0.01"></label>
+                <label class="field"><span>Margem p/ desconto %</span><input id="cfgMargemDesconto" type="number"
+                    step="0.01"></label>
+                <label class="field"><span>Juros médio mensal %</span><input id="cfgJurosMensal" type="number"
+                    step="0.01"></label>
+              </div>
+            </div>
+          </div>
+
+          <!-- Seção: Inteligência Artificial -->
+          <div id="cfg-sec-ia" class="config-section">
+            <div class="card">
+              <h2><span class="dot"></span>Modelos de IA (OpenRouter)</h2>
+              <div class="grid grid-2">
+                <label class="field"><span>Chave de API OpenRouter (sk-or-v1-...)</span>
+                  <div style="display:flex; gap:6px;">
+                    <input id="cfgOpenrouterKey" type="password" placeholder="sk-or-v1-xxxxxxxx">
+                    <button type="button" class="btn btn-ghost" style="padding:6px 12px;"
+                      onclick="testarChaveOpenRouter()">Testar</button>
+                  </div>
+                </label>
+                <label class="field"><span>Modelo de Geração Principal (Anthropic: Claude Sonnet 5.5)</span>
+                  <input id="cfgModeloGerador" value="anthropic/claude-sonnet-5.5">
+                </label>
+                <label class="field"><span>Modelo Roteador JEV (Triagem Rápida)</span>
+                  <input id="cfgModeloRoteador" value="google/gemini-2.5-flash">
+                </label>
+                <label class="field"><span>Modelo de Contingência / Fallback (Qwen 3.8 Pro)</span>
+                  <input id="cfgModeloEconomico" value="qwen/qwen3.8-max-prime">
+                </label>
+                <label class="field" style="grid-column:span 2;"><span>Modelo Econômico de Aprendizado (Analisa V1 da IA vs.
+                    Último Aprovado)</span>
+                  <input id="cfgModeloAnaliseAprendizado" value="google/gemini-2.5-flash"
+                    placeholder="google/gemini-2.5-flash">
                 </label>
               </div>
-            </div>
-            <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
-              <input id="inpContatoTesteNomeConfig" placeholder="Nome / identificação"
-                style="flex:1 1 180px; padding:7px 10px; border:1px solid var(--linha); border-radius:4px; font-size:12px;">
-              <input id="inpContatoTesteTelefoneConfig" placeholder="Telefone com DDD (ex: 79999998888)"
-                style="flex:1 1 200px; padding:7px 10px; border:1px solid var(--linha); border-radius:4px; font-size:12px;"
-                onkeydown="if(event.key==='Enter') adicionarContatoTesteChatbot('config')">
-              <button type="button" class="btn btn-primary" style="padding:7px 14px; font-size:12px;"
-                onclick="adicionarContatoTesteChatbot('config')">+ Adicionar Contato de Teste</button>
-            </div>
-            <div data-whitelist-list class="wa-accounts-list" style="margin-top:10px;"></div>
-          </div>
-        </div>
-
-        <!-- Banco de Dados PostgreSQL & Persistência -->
-        <div class="card">
-          <div
-            style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px;">
-            <h2 style="margin:0;"><span class="dot"></span>Banco de Dados PostgreSQL & Persistência</h2>
-            <span id="dbStatusBadge" class="db-status-badge pg-off">○ Modo Local (JSON com Fallback)</span>
-          </div>
-          <p style="font-size:12px; color:var(--texto-suave); margin-bottom:12px;">
-            O histórico de orçamentos, conversas do chatbot e cadastro de usuários podem ser sincronizados diretamente
-            em
-            uma base PostgreSQL.
-          </p>
-          <div class="grid grid-2">
-            <label class="field" style="grid-column:span 2;"><span>String de Conexão (DATABASE_URL)</span>
-              <div style="display:flex; gap:8px;">
-                <input id="cfgPostgresUrl" placeholder="postgresql://usuario:senha@localhost:5432/nardelli"
-                  value="postgresql://postgres@localhost:5432/nardelli">
-                <button type="button" class="btn btn-primary" onclick="conectarPostgresPelaTela()">Conectar &
-                  Testar</button>
+              <div id="openrouterTesteStatus"
+                style="display:none; margin-top:10px; padding:8px 12px; border-radius:4px; font-size:12px;"></div>
+              <p style="font-size:12px; color:var(--texto-suave); margin-top:8px;">
+                O sistema opera prioritariamente com Anthropic Claude Sonnet 5.5. Quando um orçamento é aprovado, o modelo
+                econômico compara a 1ª versão com a versão final aprovada e gera um resumo de lições para evitar repetir erros
+                no futuro.
+              </p>
+              <div style="margin-top:12px; padding-top:10px; border-top:1px dashed var(--linha);">
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+                  <b style="font-size:12px; color:var(--azul);">🧠 Últimas Lições Aprendidas pelo Modelo Econômico</b>
+                  <button type="button" class="btn btn-ghost" style="padding:3px 9px; font-size:10px;"
+                    onclick="carregarLicoesAprendidasConfig()">↻ Atualizar</button>
+                </div>
+                <div id="painelLicoesAprendidasConfig" style="font-size:12px; color:var(--texto-suave);">Carregando lições
+                  aprendidas...</div>
               </div>
-            </label>
+            </div>
           </div>
-          <div id="pgMsgStatus" style="font-size:11px; margin-top:8px; color:var(--texto-suave);"></div>
-        </div>
 
-        <!-- Gestão de Usuários do Sistema -->
-        <div class="card">
-          <div
-            style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px;">
-            <h2 style="margin:0;"><span class="dot"></span>Usuários com Acesso ao Sistema</h2>
-            <button type="button" class="btn btn-ghost" style="padding:6px 12px; font-size:11px;"
-              onclick="abrirModalAuth('register')">+ Cadastrar Novo Usuário</button>
+          <!-- Seção: WhatsApp & Automatas Hub -->
+          <div id="cfg-sec-whatsapp" class="config-section">
+            <div class="card">
+              <div
+                style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
+                <h2 style="margin:0;"><span class="dot"></span>WhatsApp (Automatas Hub) &amp; Chatbot IA (JEV)</h2>
+                <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+                  <button type="button" id="btnConectarFacebookConfig" class="btn btn-facebook"
+                    style="padding:6px 12px; font-size:11px;" onclick="conectarWhatsappComFacebook()" disabled>
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                      <path
+                        d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z" />
+                    </svg>
+                    Conectar WhatsApp com Facebook
+                  </button>
+                  <button type="button" class="btn btn-ghost" style="padding:5px 12px; font-size:11px; font-weight:700;"
+                    onclick="testarConexaoMetaAPI()">🔌 Testar Conexão Hub</button>
+                </div>
+              </div>
+              <p style="font-size:12px; color:var(--texto-suave); margin-bottom:12px;">
+                A comunicação com a Meta é feita inteiramente pelo <b>Automatas Hub</b>. Informe o <b>Token de Login
+                  (JWT)</b> para liberar o Embedded Signup do Facebook, a <b>API Key</b> para enviar/receber mensagens do
+                WhatsApp e o <b>Webhook</b> deste sistema para receber eventos.
+              </p>
+              <div class="grid grid-2">
+                <label class="field"><span>Token de Login / Embedded (JWT — libera login)</span>
+                  <input id="cfgAutomatasLoginJwt" type="password" placeholder="eyJhbGciOi..."
+                    oninput="sincronizarCamposHubUI('config')">
+                </label>
+                <label class="field"><span>API Key do Projeto (aut_live_... — acesso à API WhatsApp)</span>
+                  <input id="cfgAutomatasApiKey" type="password" placeholder="aut_live_..."
+                    oninput="sincronizarCamposHubUI('config')">
+                </label>
+                <label class="field" style="grid-column:1 / -1;"><span>Webhook URL deste sistema (WhatsApp
+                    Recebimento)</span>
+                  <div style="display:flex; gap:6px; align-items:center;">
+                    <input id="cfgAutomatasWebhookUrl" placeholder="https://orcamento.nardelliusinagem.com/api/webhook/meta"
+                      style="flex:1;" oninput="sincronizarCamposHubUI('config')">
+                    <button type="button" class="btn btn-ghost" style="padding:5px 9px; font-size:11px; white-space:nowrap;"
+                      onclick="copiarWebhookMetaUrl('config')">📋 Copiar</button>
+                  </div>
+                </label>
+                <label class="field"><span>Chave API Groq (Transcrição Áudio/Vídeo Whisper)</span>
+                  <input id="cfgGroqApiKey" type="password" placeholder="gsk_...">
+                </label>
+                <label class="field"><span>Tempo de Debounce de Mensagens (ms)</span>
+                  <input id="cfgChatbotDebounceMs" type="number" step="500" value="6000" placeholder="6000">
+                </label>
+              </div>
+              <div style="margin-top:10px;">
+                <label
+                  style="display:inline-flex; align-items:center; gap:7px; font-size:12px; color:var(--azul); background:#F8FAFC; border:1px solid var(--linha); padding:6px 10px; border-radius:4px; cursor:pointer;"
+                  title="Permite conectar um número já em uso no WhatsApp Business App sem desconectar o celular">
+                  <input type="checkbox" id="chkCoexistenciaConfig" checked
+                    onchange="sincronizarCheckCoexistencia(this.checked)" style="width:auto;">
+                  <span><b>Modo Coexistência:</b> manter WhatsApp Business App ativo no celular junto com a Cloud API</span>
+                </label>
+              </div>
+              <details style="margin-top:10px;">
+                <summary style="cursor:pointer; font-size:11px; color:var(--texto-suave); font-weight:600;">⚙️ Endpoints do
+                  Hub Automatas (opcional)</summary>
+                <div class="grid grid-2" style="margin-top:8px;">
+                  <label class="field"><span>Automatas Hub API URL</span>
+                    <input id="cfgAutomatasHubUrl" value="https://api.automatas.tech"
+                      placeholder="https://api.automatas.tech" oninput="sincronizarCamposHubUI('config')">
+                  </label>
+                  <label class="field"><span>Automatas Site URL (Portal /conectar)</span>
+                    <input id="cfgAutomatasSiteUrl" value="https://automatas.tech" placeholder="https://automatas.tech"
+                      oninput="sincronizarCamposHubUI('config')">
+                  </label>
+                </div>
+              </details>
+              <div style="margin-top:10px; display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                <span id="cfgHubLoginStatusBadge" class="badge"
+                  style="background:#FEF3C7; color:#92400E; border:1px solid #FDE68A; font-size:10px;">🔒 Informe o Token
+                  JWT ou API Key</span>
+                <button type="button" class="btn btn-ghost" style="padding:5px 11px; font-size:11px;"
+                  onclick="salvarESincronizarHub('config')">🔗 Salvar &amp; Sincronizar Automatas Hub</button>
+                <button type="button" id="btnConectarAutomatasConfig" class="btn btn-facebook"
+                  style="padding:5px 11px; font-size:11px;" onclick="abrirConectarAutomatasHub('config')" disabled>📘
+                  Conectar via Portal Automatas Hub</button>
+              </div>
+              <div id="metaTesteStatus"
+                style="display:none; margin-top:10px; padding:8px 12px; border-radius:4px; font-size:12px;"></div>
+              <div id="listaContasWhatsappConfig" class="wa-accounts-list" style="margin-top:12px;"></div>
+            </div>
           </div>
-          <div style="overflow-x:auto;">
-            <table>
-              <thead>
-                <tr>
-                  <th>Nome</th>
-                  <th>E-mail</th>
-                  <th>Cargo</th>
-                  <th>Data Cadastro</th>
-                </tr>
-              </thead>
-              <tbody id="lista-usuarios-body">
-                <tr>
-                  <td colspan="4" style="text-align:center; color:var(--texto-suave);">Carregando usuários...</td>
-                </tr>
-              </tbody>
-            </table>
+
+          <!-- Seção: Contatos Permitidos para Teste (Whitelist) -->
+          <div id="cfg-sec-contatos-teste" class="config-section">
+            <div class="card chatbot-whitelist-card">
+              <div
+                style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:10px;">
+                <div>
+                  <h2 style="margin:0 0 3px;"><span class="dot"></span>🧪 Contatos Permitidos para Teste (Whitelist)</h2>
+                  <p style="margin:0; font-size:12px; color:var(--texto-suave);">
+                    Quando o <b>Modo de Testes</b> está ativado, o bot responde <b>somente</b> aos números desta lista e
+                    ignora qualquer outro contato (recebimento e envio).
+                  </p>
+                </div>
+                <div style="display:flex; align-items:center; gap:10px;">
+                  <span data-whitelist-badge class="badge badge-manual">🌐 Modo Aberto</span>
+                  <label class="toggle-switch-wrap">
+                    <span class="toggle-switch">
+                      <input type="checkbox" data-whitelist-chk onchange="alternarModoTesteChatbot(this.checked)">
+                      <span class="toggle-slider"></span>
+                    </span>
+                    <span class="toggle-switch-label">Modo de Testes</span>
+                  </label>
+                </div>
+              </div>
+              <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+                <input id="inpContatoTesteNomeConfig" placeholder="Nome / identificação"
+                  style="flex:1 1 180px; padding:7px 10px; border:1px solid var(--linha); border-radius:4px; font-size:12px;">
+                <input id="inpContatoTesteTelefoneConfig" placeholder="Telefone com DDD (ex: 79999998888)"
+                  style="flex:1 1 200px; padding:7px 10px; border:1px solid var(--linha); border-radius:4px; font-size:12px;"
+                  onkeydown="if(event.key==='Enter') adicionarContatoTesteChatbot('config')">
+                <button type="button" class="btn btn-primary" style="padding:7px 14px; font-size:12px;"
+                  onclick="adicionarContatoTesteChatbot('config')">+ Adicionar Contato de Teste</button>
+              </div>
+              <div data-whitelist-list class="wa-accounts-list" style="margin-top:12px;"></div>
+            </div>
+          </div>
+
+          <!-- Seção: Webhooks & Download de Log -->
+          <div id="cfg-sec-webhooks" class="config-section">
+            <div class="grid grid-2">
+              <div class="card">
+                <h2><span class="dot"></span>Webhook Oficial Meta WhatsApp Cloud API</h2>
+                <p style="font-size:12px; color:var(--texto-suave); margin-bottom:10px;">
+                  Endpoint oficial (<code>GET</code> verificação + <code>POST</code> mensagens, áudios, vídeos, imagens e
+                  ecos de coexistência) com validação HMAC-SHA256 e deduplicação automática.
+                </p>
+                <div
+                  style="background:#0F3A5C; color:#dbe8f0; padding:10px 14px; border-radius:3px; font-size:12px; margin-bottom:8px; word-break:break-all;">
+                  GET / POST <b id="displayWebhookMetaUrl">http://localhost:3005/api/webhook/meta</b>
+                </div>
+                <div style="font-size:11px; color:var(--texto-suave); word-break:break-all;">
+                  Inbound alternativo (Typebot/n8n): <code
+                    id="displayWebhookChatbotUrl">http://localhost:3005/api/inbound/chatbot</code>
+                </div>
+              </div>
+
+              <div class="card">
+                <h2><span class="dot"></span>Webhook do Site (nardelliusinagem.com/orcamento)</h2>
+                <p style="font-size:12px; color:var(--texto-suave); margin-bottom:10px;">
+                  Recebe solicitações diretas do formulário do site com fotos, vídeos e tipos de peças.
+                </p>
+                <div
+                  style="background:#0F3A5C; color:#dbe8f0; padding:10px 14px; border-radius:3px; font-size:12px; margin-bottom:12px; word-break:break-all;">
+                  POST <b id="displayWebhookSiteUrl">http://localhost:3213/api/webhook/site</b>
+                </div>
+                <button type="button" class="btn btn-ghost" style="padding:6px 12px; font-size:11px;"
+                  onclick="abrirModalSimuladorSite()">🌐 Testar / Simular Envio do Site</button>
+              </div>
+            </div>
+
+            <div class="card">
+              <h2><span class="dot"></span>Log de Eventos do Webhook</h2>
+              <p style="font-size:12px; color:var(--texto-suave); margin:0 0 14px;">
+                Baixe o arquivo <code>.log</code> com todos os eventos recebidos (<code>/api/webhook/meta</code>,
+                <code>/api/webhook/site</code>) e todos os envios do sistema para o Automatas Hub / Meta.
+              </p>
+              <button type="button" class="btn btn-primary" onclick="baixarArquivoLogWebhook()">⬇️ Baixar Arquivo de Log
+                (.log)</button>
+            </div>
+          </div>
+
+          <!-- Seção: Banco de Dados -->
+          <div id="cfg-sec-banco" class="config-section">
+            <div class="card">
+              <div
+                style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px;">
+                <h2 style="margin:0;"><span class="dot"></span>Banco de Dados PostgreSQL &amp; Persistência</h2>
+                <span id="dbStatusBadge" class="db-status-badge pg-off">○ Modo Local (JSON com Fallback)</span>
+              </div>
+              <p style="font-size:12px; color:var(--texto-suave); margin-bottom:12px;">
+                O histórico de orçamentos, conversas do chatbot e cadastro de usuários podem ser sincronizados diretamente
+                em uma base PostgreSQL.
+              </p>
+              <div class="grid grid-2">
+                <label class="field" style="grid-column:span 2;"><span>String de Conexão (DATABASE_URL)</span>
+                  <div style="display:flex; gap:8px;">
+                    <input id="cfgPostgresUrl" placeholder="postgresql://usuario:senha@localhost:5432/nardelli"
+                      value="postgresql://postgres@localhost:5432/nardelli">
+                    <button type="button" class="btn btn-primary" onclick="conectarPostgresPelaTela()">Conectar &amp;
+                      Testar</button>
+                  </div>
+                </label>
+              </div>
+              <div id="pgMsgStatus" style="font-size:11px; margin-top:8px; color:var(--texto-suave);"></div>
+            </div>
+          </div>
+
+          <!-- Seção: Usuários -->
+          <div id="cfg-sec-usuarios" class="config-section">
+            <div class="card">
+              <div
+                style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px;">
+                <h2 style="margin:0;"><span class="dot"></span>Usuários com Acesso ao Sistema</h2>
+                <button type="button" class="btn btn-ghost" style="padding:6px 12px; font-size:11px;"
+                  onclick="abrirModalAuth('register')">+ Cadastrar Novo Usuário</button>
+              </div>
+              <div style="overflow-x:auto;">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Nome</th>
+                      <th>E-mail</th>
+                      <th>Cargo</th>
+                      <th>Data Cadastro</th>
+                    </tr>
+                  </thead>
+                  <tbody id="lista-usuarios-body">
+                    <tr>
+                      <td colspan="4" style="text-align:center; color:var(--texto-suave);">Carregando usuários...</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <div id="cfgSaveBar" class="config-save-bar">
+            <button type="button" class="btn btn-primary" onclick="salvarConfiguracoes()">💾 Salvar configurações</button>
           </div>
         </div>
-
-        <button type="button" class="btn btn-primary" onclick="salvarConfiguracoes()">💾 Salvar configurações</button>
+      </div>
     </section>
 
   </main>
@@ -2423,7 +2327,7 @@
   </div>
 
   <!-- Scripts -->
-  <script src="/js/app.js?v=20261230c"></script>
+  <script src="/js/app.js?v=20261230d"></script>
 </body>
 
 </html>

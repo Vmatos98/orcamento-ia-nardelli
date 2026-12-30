@@ -720,6 +720,60 @@ router.get('/chatbot/webhook-logs', (req, res) => {
   }
 });
 
+router.get('/chatbot/webhook-logs/download', (req, res) => {
+  try {
+    const logs = metaWhatsappService.getWebhookLogs(100);
+    const { modoSomenteTestes, contatos } = dbService.getContatosTesteChatbot();
+    const agora = new Date();
+    const stamp = agora.toISOString().replace(/T/, '_').replace(/:/g, '-').slice(0, 19);
+    const numerosLista = Array.isArray(contatos) && contatos.length > 0
+      ? contatos.map(c => `${c.nome || 'Teste'} (${c.telefone})`).join(', ')
+      : '(nenhum)';
+
+    const linhas = [
+      '================================================================',
+      'LOG DE EVENTOS DO WEBHOOK & ENVIOS — NARDELLI USINAGEM',
+      `Gerado em: ${agora.toISOString()}`,
+      `Modo Teste: ${modoSomenteTestes ? 'ATIVO' : 'DESATIVADO'}`,
+      `Contatos Permitidos (${Array.isArray(contatos) ? contatos.length : 0}): ${numerosLista}`,
+      `Total de eventos registrados: ${logs.length}`,
+      '================================================================',
+      ''
+    ];
+
+    if (logs.length === 0) {
+      linhas.push('(Nenhum evento registrado desde a última inicialização do servidor.)');
+    } else {
+      for (const item of logs) {
+        const dir = item.direcao === 'outbound' ? 'ENVIADO' : 'RECEBIDO';
+        const prefixoContato = item.direcao === 'outbound' ? 'Para:' : 'De:';
+        const contato = [item.contactName, item.from].filter(Boolean).join(' · ');
+        const partes = [
+          `[${item.timestamp || ''}]`,
+          `[${dir}]`,
+          `[${item.status || 'evento'}]`,
+          item.endpoint || '',
+          item.origem ? `origem=${item.origem}` : '',
+          item.httpStatus !== null && item.httpStatus !== undefined ? `HTTP ${item.httpStatus}` : '',
+          contato ? `${prefixoContato} ${contato}` : '',
+          item.type ? `tipo=${item.type}` : '',
+          item.projectSlug ? `proj=${item.projectSlug}` : '',
+          item.messageId ? `id=${item.messageId}` : '',
+          item.texto ? `texto=${JSON.stringify(item.texto)}` : '',
+          item.motivo ? `motivo=${item.motivo}` : ''
+        ].filter(Boolean);
+        linhas.push(partes.join(' | '));
+      }
+    }
+
+    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="webhook-logs-nardelli-${stamp}.log"`);
+    res.send(linhas.join('\n') + '\n');
+  } catch (e) {
+    res.status(500).type('text/plain; charset=utf-8').send('Erro ao gerar log: ' + e.message);
+  }
+});
+
 router.delete('/chatbot/webhook-logs', (req, res) => {
   try {
     metaWhatsappService.clearWebhookLogs();

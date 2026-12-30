@@ -56,11 +56,40 @@ function showTab(id) {
   if (id === 'chatbot' || id === 'config') {
     carregarContatosTesteChatbot();
   }
-  if (id === 'chatbot') {
-    carregarLogsWebhookMeta();
-  }
 
   window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+function showConfigSection(sectionKey = 'empresa') {
+  const validas = ['empresa', 'ia', 'whatsapp', 'contatos-teste', 'webhooks', 'banco', 'usuarios'];
+  const key = validas.includes(sectionKey) ? sectionKey : 'empresa';
+
+  document.querySelectorAll('.config-nav-btn').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.configSection === key);
+  });
+  document.querySelectorAll('.config-section').forEach(sec => {
+    sec.classList.toggle('active', sec.id === `cfg-sec-${key}`);
+  });
+
+  const saveBar = document.getElementById('cfgSaveBar');
+  if (saveBar) {
+    saveBar.style.display = ['empresa', 'ia', 'whatsapp'].includes(key) ? 'flex' : 'none';
+  }
+
+  if (key === 'contatos-teste') {
+    carregarContatosTesteChatbot();
+  } else if (key === 'usuarios') {
+    carregarListaUsuarios();
+  } else if (key === 'banco') {
+    checarStatusDatabase();
+  } else if (key === 'ia') {
+    carregarLicoesAprendidasConfig();
+  }
+}
+
+function irParaConfiguracao(sectionKey = 'empresa') {
+  showTab('config');
+  showConfigSection(sectionKey);
 }
 
 /* ---------------------------------------------------------------
@@ -4222,11 +4251,6 @@ function renderConfig() {
   setVal('cfgAutomatasLoginJwt', config.automatasLoginJwt || '');
   setVal('cfgAutomatasApiKey', config.automatasProjectApiKey || '');
   setVal('cfgAutomatasWebhookUrl', config.automatasWebhookUrl || defaultWebhookUrl);
-  setVal('setupHubUrl', config.automatasHubUrl || 'https://api.automatas.tech');
-  setVal('setupHubSiteUrl', config.automatasSiteUrl || 'https://automatas.tech');
-  setVal('setupHubLoginJwt', config.automatasLoginJwt || '');
-  setVal('setupHubApiKey', config.automatasProjectApiKey || '');
-  setVal('setupHubWebhookUrl', config.automatasWebhookUrl || defaultWebhookUrl);
   if (typeof atualizarEstadoBotaoLoginHubUI === 'function') {
     atualizarEstadoBotaoLoginHubUI();
   }
@@ -4396,42 +4420,17 @@ let fbSdkLoadedAppId = null;
 
 function sincronizarCheckCoexistencia(marcado) {
   const val = Boolean(marcado);
-  ['chkCoexistenciaChatbot', 'chkCoexistenciaSetup'].forEach(id => {
-    const chk = document.getElementById(id);
-    if (chk && chk.checked !== val) chk.checked = val;
-  });
+  const chk = document.getElementById('chkCoexistenciaConfig');
+  if (chk && chk.checked !== val) chk.checked = val;
 }
 
-function sincronizarCamposHubUI(origem = 'config') {
-  const pares = [
-    ['cfgAutomatasLoginJwt', 'setupHubLoginJwt'],
-    ['cfgAutomatasApiKey', 'setupHubApiKey'],
-    ['cfgAutomatasWebhookUrl', 'setupHubWebhookUrl'],
-    ['cfgAutomatasHubUrl', 'setupHubUrl'],
-    ['cfgAutomatasSiteUrl', 'setupHubSiteUrl']
-  ];
-  pares.forEach(([cfgId, setupId]) => {
-    const srcEl = document.getElementById(origem === 'config' ? cfgId : setupId);
-    const dstEl = document.getElementById(origem === 'config' ? setupId : cfgId);
-    if (srcEl && dstEl && dstEl.value !== srcEl.value) {
-      dstEl.value = srcEl.value;
-    }
-  });
+function sincronizarCamposHubUI() {
   atualizarEstadoBotaoLoginHubUI();
 }
 
-function getCredenciaisHubAtuaisUI(origem) {
-  const activeOrigem =
-    origem || (document.getElementById('tab-config')?.classList.contains('active') ? 'config' : 'setup');
-  const readPair = (cfgId, setupId) => {
-    const primaryEl = document.getElementById(activeOrigem === 'config' ? cfgId : setupId);
-    const fallbackEl = document.getElementById(activeOrigem === 'config' ? setupId : cfgId);
-    if (primaryEl) return primaryEl.value.trim();
-    if (fallbackEl) return fallbackEl.value.trim();
-    return '';
-  };
-  const loginJwt = readPair('cfgAutomatasLoginJwt', 'setupHubLoginJwt');
-  const apiKey = readPair('cfgAutomatasApiKey', 'setupHubApiKey');
+function getCredenciaisHubAtuaisUI() {
+  const loginJwt = (document.getElementById('cfgAutomatasLoginJwt')?.value || '').trim();
+  const apiKey = (document.getElementById('cfgAutomatasApiKey')?.value || '').trim();
   return {
     loginJwt,
     apiKey,
@@ -4442,72 +4441,57 @@ function getCredenciaisHubAtuaisUI(origem) {
 
 function atualizarEstadoBotaoLoginHubUI() {
   const { hasLoginJwt, hasApiKey } = getCredenciaisHubAtuaisUI();
-  const hubLoginLiberado = hasLoginJwt || hasApiKey;
+  const hubLoginLiberado = hasLoginJwt || hasApiKey || Boolean(metaAuthState.hasHubLoginJwt || metaAuthState.hasHubApiKey);
 
-  [
-    { btnId: 'btnConectarAutomatasSetup', badgeId: 'setupHubLoginStatusBadge' },
-    { btnId: 'btnConectarAutomatasConfig', badgeId: 'cfgHubLoginStatusBadge' }
-  ].forEach(({ btnId, badgeId }) => {
-    const btn = document.getElementById(btnId);
-    const badge = document.getElementById(badgeId);
-    if (btn) {
-      btn.disabled = !hubLoginLiberado;
-      btn.style.opacity = hubLoginLiberado ? '1' : '0.55';
-      btn.style.cursor = hubLoginLiberado ? 'pointer' : 'not-allowed';
-      btn.title = hubLoginLiberado
-        ? 'Abrir portal oficial do Automatas Hub para conectar WhatsApp'
-        : 'Informe o Token de Login (JWT) ou API Key para liberar o botão';
-    }
-    if (badge) {
-      if (hasLoginJwt && hasApiKey) {
-        badge.style.background = '#DCFCE7';
-        badge.style.color = '#166534';
-        badge.style.borderColor = '#86EFAC';
-        badge.textContent = '🔓 Login Liberado + API Key ativa';
-      } else if (hasLoginJwt) {
-        badge.style.background = '#DBEAFE';
-        badge.style.color = '#1E40AF';
-        badge.style.borderColor = '#93C5FD';
-        badge.textContent = '🔓 Token JWT liberado (adicione a API Key p/ dados WhatsApp)';
-      } else if (hasApiKey) {
-        badge.style.background = '#DBEAFE';
-        badge.style.color = '#1E40AF';
-        badge.style.borderColor = '#93C5FD';
-        badge.textContent = '🔑 API Key pronta (sincroniza o Token de Login ao conectar)';
-      } else {
-        badge.style.background = '#FEF3C7';
-        badge.style.color = '#92400E';
-        badge.style.borderColor = '#FDE68A';
-        badge.textContent = '🔒 Informe o Token JWT ou API Key';
-      }
-    }
-  });
-
-  ['btnConectarFacebookHero', 'btnConectarFacebookConfig'].forEach(id => {
-    const btn = document.getElementById(id);
-    if (!btn) return;
-    btn.disabled = !hubLoginLiberado;
-    btn.style.opacity = hubLoginLiberado ? '1' : '0.6';
-    btn.style.cursor = hubLoginLiberado ? 'pointer' : 'not-allowed';
-    btn.title = hubLoginLiberado
-      ? 'Conectar WhatsApp Business com Facebook via Automatas Hub'
-      : 'Informe o Token de Login (JWT) ou API Key do Automatas Hub para liberar';
-  });
-
-  const hint = document.getElementById('setupHubApiKeyHint');
-  if (hint) {
-    if (metaAuthState.hasHubApiKey) {
-      hint.style.display = 'block';
-      hint.textContent = '✅ API Key configurada no servidor (usada para webhook e dados do WhatsApp).';
+  const btn = document.getElementById('btnConectarAutomatasConfig');
+  const badge = document.getElementById('cfgHubLoginStatusBadge');
+  if (btn) {
+    btn.disabled = !(hasLoginJwt || hasApiKey);
+    btn.style.opacity = (hasLoginJwt || hasApiKey) ? '1' : '0.55';
+    btn.style.cursor = (hasLoginJwt || hasApiKey) ? 'pointer' : 'not-allowed';
+    btn.title = (hasLoginJwt || hasApiKey)
+      ? 'Abrir portal oficial do Automatas Hub para conectar WhatsApp'
+      : 'Informe o Token de Login (JWT) ou API Key para liberar o botão';
+  }
+  if (badge) {
+    if (hasLoginJwt && hasApiKey) {
+      badge.style.background = '#DCFCE7';
+      badge.style.color = '#166534';
+      badge.style.borderColor = '#86EFAC';
+      badge.textContent = '🔓 Login Liberado + API Key ativa';
+    } else if (hasLoginJwt) {
+      badge.style.background = '#DBEAFE';
+      badge.style.color = '#1E40AF';
+      badge.style.borderColor = '#93C5FD';
+      badge.textContent = '🔓 Token JWT liberado (adicione a API Key p/ dados WhatsApp)';
+    } else if (hasApiKey) {
+      badge.style.background = '#DBEAFE';
+      badge.style.color = '#1E40AF';
+      badge.style.borderColor = '#93C5FD';
+      badge.textContent = '🔑 API Key pronta (sincroniza o Token de Login ao conectar)';
     } else {
-      hint.style.display = 'none';
+      badge.style.background = '#FEF3C7';
+      badge.style.color = '#92400E';
+      badge.style.borderColor = '#FDE68A';
+      badge.textContent = '🔒 Informe o Token JWT ou API Key';
     }
   }
+
+  ['btnConectarFacebookHero', 'btnConectarFacebookConfig'].forEach(id => {
+    const fbBtn = document.getElementById(id);
+    if (!fbBtn) return;
+    const enabled = id === 'btnConectarFacebookHero' ? true : (hasLoginJwt || hasApiKey);
+    fbBtn.disabled = !enabled;
+    fbBtn.style.opacity = enabled ? '1' : '0.6';
+    fbBtn.style.cursor = enabled ? 'pointer' : 'not-allowed';
+    fbBtn.title = hubLoginLiberado
+      ? 'Conectar WhatsApp Business com Facebook via Automatas Hub'
+      : 'Configure o Token de Login (JWT) ou API Key em Configurações → WhatsApp & Hub';
+  });
 }
 
-async function copiarWebhookMetaUrl(origem = 'setup') {
-  const inputId = origem === 'config' ? 'cfgAutomatasWebhookUrl' : 'setupHubWebhookUrl';
-  const url = (document.getElementById(inputId)?.value || `${window.location.origin}/api/webhook/meta`).trim();
+async function copiarWebhookMetaUrl() {
+  const url = (document.getElementById('cfgAutomatasWebhookUrl')?.value || `${window.location.origin}/api/webhook/meta`).trim();
   try {
     await navigator.clipboard.writeText(url);
     avisar('📋 URL do Webhook copiada!');
@@ -4519,7 +4503,6 @@ async function copiarWebhookMetaUrl(origem = 'setup') {
 function mostrarFeedbackMetaFacebook(texto, tipo = 'info') {
   const boxes = [
     document.getElementById('chatbotMetaFeedback'),
-    document.getElementById('chatbotSetupFeedback'),
     document.getElementById('metaTesteStatus')
   ].filter(Boolean);
 
@@ -4571,13 +4554,9 @@ async function carregarEstadoMetaAuth() {
       accounts: Array.isArray(data.accounts) ? data.accounts : []
     };
     if (metaAuthState.hubLoginJwt) {
-      if (!document.getElementById('setupHubLoginJwt')?.value) setVal('setupHubLoginJwt', metaAuthState.hubLoginJwt);
       if (!document.getElementById('cfgAutomatasLoginJwt')?.value) setVal('cfgAutomatasLoginJwt', metaAuthState.hubLoginJwt);
     }
     if (metaAuthState.hubWebhookUrl) {
-      if (!config.automatasWebhookUrl || !document.getElementById('setupHubWebhookUrl')?.value) {
-        setVal('setupHubWebhookUrl', metaAuthState.hubWebhookUrl);
-      }
       if (!config.automatasWebhookUrl || !document.getElementById('cfgAutomatasWebhookUrl')?.value) {
         setVal('cfgAutomatasWebhookUrl', metaAuthState.hubWebhookUrl);
       }
@@ -4589,14 +4568,13 @@ async function carregarEstadoMetaAuth() {
   }
 }
 
-async function salvarESincronizarHub(origem = 'setup') {
-  const isCfg = origem === 'config';
+async function salvarESincronizarHub() {
   const defaultWebhookUrl = `${window.location.origin}/api/webhook/meta`;
-  const hubUrl = (document.getElementById(isCfg ? 'cfgAutomatasHubUrl' : 'setupHubUrl')?.value || 'https://api.automatas.tech').trim().replace(/\/+$/, '');
-  const siteUrl = (document.getElementById(isCfg ? 'cfgAutomatasSiteUrl' : 'setupHubSiteUrl')?.value || 'https://automatas.tech').trim().replace(/\/+$/, '');
-  const loginJwt = (document.getElementById(isCfg ? 'cfgAutomatasLoginJwt' : 'setupHubLoginJwt')?.value || '').trim();
-  const apiKey = (document.getElementById(isCfg ? 'cfgAutomatasApiKey' : 'setupHubApiKey')?.value || '').trim();
-  const webhookUrl = (document.getElementById(isCfg ? 'cfgAutomatasWebhookUrl' : 'setupHubWebhookUrl')?.value || defaultWebhookUrl).trim();
+  const hubUrl = (document.getElementById('cfgAutomatasHubUrl')?.value || 'https://api.automatas.tech').trim().replace(/\/+$/, '');
+  const siteUrl = (document.getElementById('cfgAutomatasSiteUrl')?.value || 'https://automatas.tech').trim().replace(/\/+$/, '');
+  const loginJwt = (document.getElementById('cfgAutomatasLoginJwt')?.value || '').trim();
+  const apiKey = (document.getElementById('cfgAutomatasApiKey')?.value || '').trim();
+  const webhookUrl = (document.getElementById('cfgAutomatasWebhookUrl')?.value || defaultWebhookUrl).trim();
 
   if (!hubUrl || (!loginJwt && !apiKey)) {
     mostrarFeedbackMetaFacebook('❌ Informe a URL do Hub Automatas e o Token de Login (JWT) ou a API Key do projeto (aut_live_...).', 'error');
@@ -4635,11 +4613,6 @@ async function salvarESincronizarHub(origem = 'setup') {
     setVal('cfgAutomatasLoginJwt', syncedJwt);
     setVal('cfgAutomatasApiKey', apiKey);
     setVal('cfgAutomatasWebhookUrl', syncedWebhookUrl);
-    setVal('setupHubUrl', hubUrl);
-    setVal('setupHubSiteUrl', siteUrl);
-    setVal('setupHubLoginJwt', syncedJwt);
-    setVal('setupHubApiKey', apiKey);
-    setVal('setupHubWebhookUrl', syncedWebhookUrl);
 
     metaAuthState = {
       mode: data.mode || 'hub',
@@ -4681,27 +4654,25 @@ async function salvarESincronizarHub(origem = 'setup') {
   }
 }
 
-async function abrirConectarAutomatasHub(origem = 'setup') {
-  const isCfg = origem === 'config';
-  const creds = getCredenciaisHubAtuaisUI(origem);
+async function abrirConectarAutomatasHub() {
+  const creds = getCredenciaisHubAtuaisUI();
   const siteUrl = (
-    document.getElementById(isCfg ? 'cfgAutomatasSiteUrl' : 'setupHubSiteUrl')?.value ||
+    document.getElementById('cfgAutomatasSiteUrl')?.value ||
     metaAuthState.hubSiteUrl ||
     config.automatasSiteUrl ||
     'https://automatas.tech'
   ).trim().replace(/\/+$/, '');
 
   if (!creds.hasLoginJwt && !creds.hasApiKey) {
+    irParaConfiguracao('whatsapp');
     mostrarFeedbackMetaFacebook('❌ Informe o Token de Login (JWT) ou a API Key em automatas.tech/app → Projetos & API para liberar o login.', 'error');
     return;
   }
 
-  const syncData = await salvarESincronizarHub(origem);
+  const syncData = await salvarESincronizarHub('config');
   if (!syncData || syncData.hubError) return;
 
-  const coex = (isCfg
-    ? document.getElementById('chkCoexistenciaChatbot')?.checked
-    : document.getElementById('chkCoexistenciaSetup')?.checked) !== false;
+  const coex = document.getElementById('chkCoexistenciaConfig')?.checked !== false;
 
   let popupUrl = '';
   try {
@@ -4759,22 +4730,26 @@ window.addEventListener('message', async (event) => {
 function renderizarContasWhatsappMeta() {
   atualizarTelaConexaoChatbot();
 
-  const resumoEl = document.getElementById('chatbotMetaStatusResumo');
   const ativo = (metaAuthState.accounts || []).find(a => a.isActive) || metaAuthState.accounts?.[0] || null;
+  const statusBtn = document.getElementById('btnStatusWhatsappChat');
+  const statusLabel = document.getElementById('btnStatusWhatsappChatLabel');
 
-  if (resumoEl) {
-    const hubTag = metaAuthState.hubEnabled
-      ? ` · <span class="badge" style="background:#DBEAFE; color:#1E40AF; border:1px solid #93C5FD; font-size:10px;">🔗 Hub Automatas${metaAuthState.hubProject?.name ? ` (${escapeHTML(metaAuthState.hubProject.name)})` : ''}</span>`
-      : '';
+  if (statusBtn && statusLabel) {
+    statusBtn.classList.remove('is-connected', 'is-warning', 'is-disconnected');
     if (ativo && ativo.phoneNumberId) {
-      const rotuloNumero = ativo.displayPhoneNumber
-        ? `${escapeHTML(ativo.displayPhoneNumber)} (ID ${escapeHTML(ativo.phoneNumberId)})`
-        : `Phone Number ID: ${escapeHTML(ativo.phoneNumberId)}`;
-      const nomeVerif = ativo.verifiedName ? ` · <b>${escapeHTML(ativo.verifiedName)}</b>` : '';
-      const coexTag = ativo.isCoexistence ? ' · <span class="badge badge-chatbot" style="font-size:10px;">Coexistência</span>' : '';
-      resumoEl.innerHTML = `<span style="color:#15803D; font-weight:700;">● Número ativo:</span> ${rotuloNumero}${nomeVerif}${coexTag}${hubTag}`;
+      statusBtn.classList.add('is-connected');
+      const rotulo = ativo.displayPhoneNumber || `ID ${ativo.phoneNumberId}`;
+      const nomeProj = metaAuthState.hubProject?.name ? ` · ${metaAuthState.hubProject.name}` : '';
+      statusLabel.textContent = `Conectado: ${rotulo}${nomeProj}`;
+    } else if (metaAuthState.hubConnected) {
+      statusBtn.classList.add('is-warning');
+      statusLabel.textContent = 'Hub conectado · Sem número';
+    } else if (metaAuthState.hubError) {
+      statusBtn.classList.add('is-disconnected');
+      statusLabel.textContent = 'Erro no Hub (ver config)';
     } else {
-      resumoEl.innerHTML = `<span style="color:#B45309; font-weight:700;">○ Nenhum número WhatsApp vinculado.</span>${hubTag}`;
+      statusBtn.classList.add('is-disconnected');
+      statusLabel.textContent = 'Desconectado (Configurar)';
     }
   }
 
@@ -4811,10 +4786,8 @@ function renderizarContasWhatsappMeta() {
         `;
     }).join('');
 
-  ['listaContasWhatsappChatbot', 'listaContasWhatsappConfig'].forEach(containerId => {
-    const el = document.getElementById(containerId);
-    if (el) el.innerHTML = htmlContas;
-  });
+  const elConfig = document.getElementById('listaContasWhatsappConfig');
+  if (elConfig) elConfig.innerHTML = htmlContas;
 }
 
 function initFacebookSdk(appId, apiVersion = 'v24.0') {
@@ -5046,20 +5019,11 @@ function launchWhatsAppEmbeddedSignup({ configId, coexistence = true }) {
 async function conectarWhatsappComFacebook() {
   const creds = getCredenciaisHubAtuaisUI();
   if (!metaAuthState.hubEnabled && !creds.hasLoginJwt && !creds.hasApiKey) {
+    irParaConfiguracao('whatsapp');
     mostrarFeedbackMetaFacebook('❌ Informe o Token de Login (JWT) ou a API Key do projeto no Automatas Hub para liberar o login.', 'error');
     return;
   }
-  const isConfigTab = document.getElementById('tab-config')?.classList.contains('active');
-  const hasSetupVal = Boolean(
-    document.getElementById('setupHubLoginJwt')?.value.trim() ||
-    document.getElementById('setupHubApiKey')?.value.trim()
-  );
-  const hasCfgVal = Boolean(
-    document.getElementById('cfgAutomatasLoginJwt')?.value.trim() ||
-    document.getElementById('cfgAutomatasApiKey')?.value.trim()
-  );
-  const origem = isConfigTab && hasCfgVal ? 'config' : (hasSetupVal ? 'setup' : 'config');
-  return abrirConectarAutomatasHub(origem);
+  return abrirConectarAutomatasHub('config');
 }
 
 async function selecionarContaWhatsapp(phoneNumberId) {
@@ -5152,6 +5116,12 @@ function renderizarContatosTesteChatbot() {
     chk.checked = ativo;
   });
 
+  const btnListaChat = document.getElementById('btnIrNumerosPermitidosChat');
+  if (btnListaChat) {
+    btnListaChat.style.display = ativo ? 'inline-flex' : 'none';
+    btnListaChat.textContent = `🧪 Números Permitidos (${contatos.length})`;
+  }
+
   document.querySelectorAll('[data-whitelist-badge]').forEach(badge => {
     if (ativo) {
       badge.className = 'badge badge-pendente';
@@ -5178,10 +5148,9 @@ function renderizarContatosTesteChatbot() {
   });
 }
 
-async function adicionarContatoTesteChatbot(origem = 'chatbot') {
-  const suffix = origem === 'setup' ? 'Setup' : (origem === 'config' ? 'Config' : '');
-  const inpNome = document.getElementById(`inpContatoTesteNome${suffix}`);
-  const inpTel = document.getElementById(`inpContatoTesteTelefone${suffix}`);
+async function adicionarContatoTesteChatbot() {
+  const inpNome = document.getElementById('inpContatoTesteNomeConfig');
+  const inpTel = document.getElementById('inpContatoTesteTelefoneConfig');
   const nome = inpNome?.value.trim() || '';
   const telefone = inpTel?.value.trim() || '';
 
@@ -5236,100 +5205,27 @@ async function removerContatoTesteChatbot(id) {
   }
 }
 
-async function carregarLogsWebhookMeta() {
-  const bodyEl = document.getElementById('webhookMetaLogsBody');
-  const hintEl = document.getElementById('webhookMetaLogsHint');
-  if (!bodyEl) return;
+async function baixarArquivoLogWebhook() {
   try {
-    const res = await fetch('/api/chatbot/webhook-logs');
-    const data = await res.json();
-    if (!data.sucesso) {
-      bodyEl.innerHTML = `<span style="color:#B91C1C;">Erro ao carregar logs: ${escapeHTML(data.erro || 'desconhecido')}</span>`;
-      return;
+    const res = await fetch('/api/chatbot/webhook-logs/download');
+    if (!res.ok) {
+      throw new Error(`Erro HTTP ${res.status} ao gerar arquivo de log.`);
     }
-    if (hintEl) {
-      const qtdContatos = Array.isArray(data.contatos) ? data.contatos.length : 0;
-      const modoTxt = data.modoSomenteTestes
-        ? `<b>Modo Teste ATIVO</b> (${qtdContatos} contato${qtdContatos === 1 ? '' : 's'} permitido${qtdContatos === 1 ? '' : 's'})`
-        : '<b>Modo Aberto</b> (respondendo todos os contatos)';
-      hintEl.innerHTML = `Mostra os últimos 80 eventos recebidos e enviados (<code>/api/webhook/meta</code>, <code>/api/webhook/site</code> e envios para Automatas Hub / Meta) · ${modoTxt}`;
-    }
-    const logs = Array.isArray(data.logs) ? data.logs : [];
-    if (logs.length === 0) {
-      bodyEl.innerHTML = '<div style="color:var(--texto-suave);">Nenhum evento recebido ou enviado desde a última inicialização do servidor.</div>';
-      return;
-    }
-    const badgeEstilo = (status) => {
-      switch (status) {
-        case 'recebido_enfileirado': return { bg: '#DCFCE7', fg: '#166534', bd: '#86EFAC', label: '✅ Recebido / Enfileirado' };
-        case 'enviado_sucesso': return { bg: '#DBEAFE', fg: '#1E40AF', bd: '#93C5FD', label: '📤 Enviado' };
-        case 'enviado_simulado': return { bg: '#F3E8FF', fg: '#6B21A8', bd: '#D8B4FE', label: '🧪 Enviado Simulado' };
-        case 'envio_erro': return { bg: '#FEE2E2', fg: '#991B1B', bd: '#FCA5A5', label: '❌ Erro no Envio' };
-        case 'webhook_sync_ok': return { bg: '#DCFCE7', fg: '#166534', bd: '#86EFAC', label: '🔗 Webhook Registrado' };
-        case 'webhook_sync_erro': return { bg: '#FEE2E2', fg: '#991B1B', bd: '#FCA5A5', label: '❌ Erro Registro Webhook' };
-        case 'verificacao_ok': return { bg: '#DCFCE7', fg: '#166534', bd: '#86EFAC', label: '✅ Verificação GET OK' };
-        case 'verificacao_falha': return { bg: '#FEE2E2', fg: '#991B1B', bd: '#FCA5A5', label: '🔒 Verificação GET Falhou' };
-        case 'site_webhook_recebido': return { bg: '#E0F2FE', fg: '#075985', bd: '#7DD3FC', label: '🌐 Webhook Site' };
-        case 'bloqueado_modo_teste': return { bg: '#FEF3C7', fg: '#92400E', bd: '#FDE68A', label: '🧪 Bloqueado (Modo Teste)' };
-        case 'echo_bloqueado_teste': return { bg: '#FEF3C7', fg: '#92400E', bd: '#FDE68A', label: '🧪 Echo Bloqueado' };
-        case 'echo_humano': return { bg: '#DBEAFE', fg: '#1E40AF', bd: '#93C5FD', label: '👤 Echo Humano' };
-        case 'bloqueado_assinatura': return { bg: '#FEE2E2', fg: '#991B1B', bd: '#FCA5A5', label: '🔒 Falha Assinatura HMAC' };
-        case 'status_falha':
-        case 'erro_processamento': return { bg: '#FEE2E2', fg: '#991B1B', bd: '#FCA5A5', label: '❌ Erro' };
-        case 'status_entrega': return { bg: '#E0F2FE', fg: '#075985', bd: '#7DD3FC', label: 'ℹ️ Status Entrega' };
-        default: return { bg: '#F1F5F9', fg: '#334155', bd: '#CBD5E1', label: status || 'Evento' };
-      }
-    };
-    bodyEl.innerHTML = logs.map(item => {
-      const b = badgeEstilo(item.status);
-      const isOutbound = item.direcao === 'outbound';
-      const dirStyle = isOutbound
-        ? 'background:#EFF6FF; color:#1D4ED8; border:1px solid #BFDBFE;'
-        : 'background:#F1F5F9; color:#334155; border:1px solid #CBD5E1;';
-      const dirLabel = isOutbound ? '➡️ ENVIADO' : '⬅️ RECEBIDO';
-      const hora = item.timestamp
-        ? new Date(item.timestamp).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
-        : '--:--:--';
-      const contatoRaw = [item.contactName, item.from].filter(Boolean).join(' · ');
-      const contato = contatoRaw ? `${isOutbound ? 'Para: ' : 'De: '}${contatoRaw}` : '';
-      const meta = [
-        item.endpoint || '',
-        item.origem ? `origem: ${item.origem}` : '',
-        item.type ? `tipo: ${item.type}` : '',
-        item.projectSlug ? `proj: ${item.projectSlug}` : '',
-        item.httpStatus !== null && item.httpStatus !== undefined ? `HTTP ${item.httpStatus}` : ''
-      ].filter(Boolean).join(' | ');
-      return `
-        <div style="padding:7px 9px; margin-bottom:6px; background:#fff; border:1px solid var(--linha); border-left:3px solid ${isOutbound ? '#2563EB' : '#16A34A'}; border-radius:4px;">
-          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; margin-bottom:3px;">
-            <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
-              <span style="font-family:monospace; color:var(--texto-suave);">${escapeHTML(hora)}</span>
-              <span style="padding:1px 5px; border-radius:3px; font-weight:700; font-size:9px; ${dirStyle}">${dirLabel}</span>
-              <span style="padding:2px 6px; border-radius:3px; font-weight:700; font-size:10px; background:${b.bg}; color:${b.fg}; border:1px solid ${b.bd};">${escapeHTML(b.label)}</span>
-              ${contato ? `<b style="color:var(--azul-esc);">${escapeHTML(contato)}</b>` : ''}
-            </div>
-            <span style="font-size:10px; color:var(--texto-suave);">${escapeHTML(meta)}</span>
-          </div>
-          ${item.texto ? `<div style="color:#0F172A; margin-top:2px;">"${escapeHTML(item.texto)}"</div>` : ''}
-          ${item.motivo ? `<div style="color:var(--texto-suave); font-size:10px; margin-top:2px;">${escapeHTML(item.motivo)}</div>` : ''}
-        </div>
-      `;
-    }).join('');
+    const disposition = res.headers.get('content-disposition') || '';
+    const match = disposition.match(/filename="?([^";]+)"?/i);
+    const filename = match ? match[1] : `webhook-logs-nardelli-${new Date().toISOString().slice(0, 10)}.log`;
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    avisar('⬇️ Arquivo de log baixado!');
   } catch (e) {
-    bodyEl.innerHTML = `<span style="color:#B91C1C;">Erro ao buscar logs do webhook: ${escapeHTML(e.message)}</span>`;
-  }
-}
-
-async function limparLogsWebhookMeta() {
-  try {
-    const res = await fetch('/api/chatbot/webhook-logs', { method: 'DELETE' });
-    const data = await res.json();
-    if (data.sucesso) {
-      await carregarLogsWebhookMeta();
-      avisar('Logs do webhook limpos.');
-    }
-  } catch (e) {
-    mostrarErro('Erro ao limpar logs do webhook: ' + e.message);
+    mostrarErro('Erro ao baixar log do webhook: ' + e.message);
   }
 }
 
@@ -5958,7 +5854,6 @@ document.addEventListener('DOMContentLoaded', async () => {
     await carregarConversas();
     await carregarEstadoMetaAuth();
     await carregarContatosTesteChatbot();
-    await carregarLogsWebhookMeta();
 
     carregarOrcamentoNoFormulario(novoOrcamentoObjPadrao());
     initDropzoneEClipboard();
@@ -5967,9 +5862,6 @@ document.addEventListener('DOMContentLoaded', async () => {
     setInterval(async () => {
       await carregarConversas();
       await carregarSalvos();
-      if (document.getElementById('tab-chatbot')?.classList.contains('active')) {
-        await carregarLogsWebhookMeta();
-      }
     }, 12000);
   } catch (err) {
     console.error('Erro na inicialização:', err);
