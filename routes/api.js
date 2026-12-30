@@ -487,7 +487,11 @@ router.get('/config', (req, res) => {
 });
 
 router.post('/config', (req, res) => {
-  const novaConfig = req.body || {};
+  const {
+    chatbotContatosTeste: _ignoreContatosTeste,
+    chatbotModoSomenteContatosTeste: _ignoreModoTeste,
+    ...novaConfig
+  } = req.body || {};
   dbService.saveConfig(novaConfig);
   res.json({ sucesso: true, config: dbService.getPublicConfig() });
 });
@@ -516,11 +520,14 @@ router.post('/config/testar-openrouter', async (req, res) => {
 
 router.post('/config/testar-meta', async (req, res) => {
   try {
-    const { accessToken, phoneNumberId, apiVersion } = req.body || {};
+    const { accessToken, phoneNumberId, apiVersion, hubUrl, apiKey, loginJwt } = req.body || {};
     const resultado = await metaWhatsappService.testConnection({
       accessToken,
       phoneNumberId,
-      apiVersion
+      apiVersion,
+      hubUrl,
+      apiKey,
+      loginJwt
     });
     if (!resultado.sucesso) {
       return res.status(400).json(resultado);
@@ -549,6 +556,20 @@ router.post('/meta/hub/config', async (req, res) => {
     res.json({ sucesso: true, ...resultado });
   } catch (e) {
     res.status(400).json({ sucesso: false, erro: e.message });
+  }
+});
+
+router.post('/meta/hub/connect-ticket', async (req, res) => {
+  try {
+    const scopes = Array.isArray(req.body?.scopes) ? req.body.scopes : ['connect:whatsapp'];
+    const ttlSeconds = Number(req.body?.ttlSeconds) || 300;
+    const resultado = await metaWhatsappService.createConnectTicket({ scopes, ttlSeconds });
+    if (!resultado.sucesso) {
+      return res.status(400).json(resultado);
+    }
+    res.json(resultado);
+  } catch (e) {
+    res.status(500).json({ sucesso: false, erro: e.message });
   }
 });
 
@@ -682,6 +703,27 @@ router.delete('/chatbot/contatos-teste/:id', (req, res) => {
   try {
     const dados = dbService.removeContatoTesteChatbot(req.params.id);
     res.json({ sucesso: true, ...dados });
+  } catch (e) {
+    res.status(500).json({ sucesso: false, erro: e.message });
+  }
+});
+
+router.get('/chatbot/webhook-logs', (req, res) => {
+  try {
+    res.json({
+      sucesso: true,
+      logs: metaWhatsappService.getWebhookLogs(50),
+      ...dbService.getContatosTesteChatbot()
+    });
+  } catch (e) {
+    res.status(500).json({ sucesso: false, erro: e.message });
+  }
+});
+
+router.delete('/chatbot/webhook-logs', (req, res) => {
+  try {
+    metaWhatsappService.clearWebhookLogs();
+    res.json({ sucesso: true, logs: [] });
   } catch (e) {
     res.status(500).json({ sucesso: false, erro: e.message });
   }

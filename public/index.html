@@ -1169,11 +1169,11 @@
             <div class="grid grid-2">
               <label class="field"><span>Token de Login / Embedded (JWT — libera botão Facebook)</span>
                 <input id="setupHubLoginJwt" type="password" placeholder="eyJhbGciOi..."
-                  oninput="atualizarEstadoBotaoLoginHubUI()">
+                  oninput="sincronizarCamposHubUI('setup')">
               </label>
               <label class="field"><span>API Key do Projeto (aut_live_... — acesso à API WhatsApp)</span>
                 <input id="setupHubApiKey" type="password" placeholder="aut_live_..."
-                  oninput="atualizarEstadoBotaoLoginHubUI()">
+                  oninput="sincronizarCamposHubUI('setup')">
                 <small id="setupHubApiKeyHint" style="font-size:10px; color:var(--texto-suave); display:none;"></small>
               </label>
             </div>
@@ -1181,7 +1181,7 @@
               <label class="field"><span>URL do Webhook deste sistema (Recebimento WhatsApp)</span>
                 <div style="display:flex; gap:6px; align-items:center;">
                   <input id="setupHubWebhookUrl" placeholder="https://orcamento.nardelliusinagem.com/api/webhook/meta"
-                    style="flex:1;">
+                    style="flex:1;" oninput="sincronizarCamposHubUI('setup')">
                   <button type="button" class="btn btn-ghost"
                     style="padding:6px 10px; font-size:11px; white-space:nowrap;"
                     onclick="copiarWebhookMetaUrl('setup')">📋 Copiar</button>
@@ -1193,10 +1193,12 @@
                 do Hub Automatas (opcional)</summary>
               <div class="grid grid-2" style="margin-top:8px;">
                 <label class="field"><span>URL da API do Hub (Automatas Backend)</span>
-                  <input id="setupHubUrl" value="https://api.automatas.tech" placeholder="https://api.automatas.tech">
+                  <input id="setupHubUrl" value="https://api.automatas.tech" placeholder="https://api.automatas.tech"
+                    oninput="sincronizarCamposHubUI('setup')">
                 </label>
                 <label class="field"><span>URL do Site Automatas (Portal /conectar)</span>
-                  <input id="setupHubSiteUrl" value="https://automatas.tech" placeholder="https://automatas.tech">
+                  <input id="setupHubSiteUrl" value="https://automatas.tech" placeholder="https://automatas.tech"
+                    oninput="sincronizarCamposHubUI('setup')">
                 </label>
               </div>
             </details>
@@ -1403,6 +1405,29 @@
             <button type="button" class="btn btn-ghost" style="padding:6px 12px; font-size:11px;"
               onclick="abrirModalSimuladorSite()">🌐 Testar / Simular Envio do Site</button>
           </div>
+        </div>
+      </div>
+
+      <!-- Log de Eventos do Webhook (Diagnóstico em Tempo Real) -->
+      <div class="card" style="margin-top:16px;">
+        <div
+          style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:10px;">
+          <div>
+            <h2 style="margin:0 0 3px;"><span class="dot"></span>📡 Log de Eventos do Webhook (Diagnóstico em Tempo Real)</h2>
+            <p id="webhookMetaLogsHint" style="margin:0; font-size:11px; color:var(--texto-suave);">
+              Mostra os últimos 50 eventos recebidos em <code>/api/webhook/meta</code> (inclusive bloqueios por assinatura ou Modo Teste).
+            </p>
+          </div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button type="button" class="btn btn-ghost" style="padding:5px 11px; font-size:11px;"
+              onclick="carregarLogsWebhookMeta()">↻ Atualizar</button>
+            <button type="button" class="btn btn-ghost" style="padding:5px 11px; font-size:11px; color:#B91C1C;"
+              onclick="limparLogsWebhookMeta()">🗑️ Limpar</button>
+          </div>
+        </div>
+        <div id="webhookMetaLogsBody"
+          style="font-size:11px; color:var(--texto-suave); max-height:320px; overflow-y:auto; border:1px solid var(--linha); border-radius:4px; padding:10px; background:#F8FAFC;">
+          Carregando logs do webhook...
         </div>
       </div>
     </section>
@@ -1705,17 +1730,17 @@
           <div class="grid grid-2">
             <label class="field"><span>Token de Login / Embedded (JWT — libera login)</span>
               <input id="cfgAutomatasLoginJwt" type="password" placeholder="eyJhbGciOi..."
-                oninput="atualizarEstadoBotaoLoginHubUI()">
+                oninput="sincronizarCamposHubUI('config')">
             </label>
             <label class="field"><span>API Key do Projeto (aut_live_... — acesso à API WhatsApp)</span>
               <input id="cfgAutomatasApiKey" type="password" placeholder="aut_live_..."
-                oninput="atualizarEstadoBotaoLoginHubUI()">
+                oninput="sincronizarCamposHubUI('config')">
             </label>
             <label class="field" style="grid-column:1 / -1;"><span>Webhook URL deste sistema (WhatsApp
                 Recebimento)</span>
               <div style="display:flex; gap:6px; align-items:center;">
                 <input id="cfgAutomatasWebhookUrl" placeholder="https://orcamento.nardelliusinagem.com/api/webhook/meta"
-                  style="flex:1;">
+                  style="flex:1;" oninput="sincronizarCamposHubUI('config')">
                 <button type="button" class="btn btn-ghost" style="padding:5px 9px; font-size:11px; white-space:nowrap;"
                   onclick="copiarWebhookMetaUrl('config')">📋 Copiar</button>
               </div>
@@ -1733,10 +1758,11 @@
             <div class="grid grid-2" style="margin-top:8px;">
               <label class="field"><span>Automatas Hub API URL</span>
                 <input id="cfgAutomatasHubUrl" value="https://api.automatas.tech"
-                  placeholder="https://api.automatas.tech">
+                  placeholder="https://api.automatas.tech" oninput="sincronizarCamposHubUI('config')">
               </label>
               <label class="field"><span>Automatas Site URL (Portal /conectar)</span>
-                <input id="cfgAutomatasSiteUrl" value="https://automatas.tech" placeholder="https://automatas.tech">
+                <input id="cfgAutomatasSiteUrl" value="https://automatas.tech" placeholder="https://automatas.tech"
+                  oninput="sincronizarCamposHubUI('config')">
               </label>
             </div>
           </details>
@@ -2397,7 +2423,7 @@
   </div>
 
   <!-- Scripts -->
-  <script src="/js/app.js?v=20261126a"></script>
+  <script src="/js/app.js?v=20261230b"></script>
 </body>
 
 </html>

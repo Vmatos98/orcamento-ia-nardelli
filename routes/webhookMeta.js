@@ -48,9 +48,37 @@ router.post(
     res.status(200).json({ status: 'EVENT_RECEIVED' });
 
     const hubChannel = String(req.headers['x-automatas-channel'] || '').trim().toLowerCase();
-    if (hubChannel === 'instagram') return;
+    const origem = (req.headers['x-automatas-hub'] === '1' || req.headers['x-automatas-signature'])
+      ? 'automatas_hub'
+      : 'meta_direto';
+    const projectSlug = String(req.headers['x-automatas-project-slug'] || '');
 
-    if (body?.object !== 'whatsapp_business_account') return;
+    console.log('[Meta Webhook POST] Recebido:', {
+      origem,
+      projectSlug,
+      channel: hubChannel || 'whatsapp',
+      object: body?.object || null
+    });
+
+    if (hubChannel === 'instagram') {
+      metaWhatsappService.recordWebhookLog({
+        origem,
+        projectSlug,
+        status: 'ignorado',
+        motivo: 'Evento Instagram ignorado'
+      });
+      return;
+    }
+
+    if (body?.object !== 'whatsapp_business_account') {
+      metaWhatsappService.recordWebhookLog({
+        origem,
+        projectSlug,
+        status: 'ignorado',
+        motivo: 'Objeto não-WhatsApp: ' + String(body?.event || body?.object || 'desconhecido')
+      });
+      return;
+    }
 
     try {
       const entries = Array.isArray(body.entry) ? body.entry : [];
@@ -77,9 +105,31 @@ router.post(
               if (clientePhone) {
                 if (!dbService.isContatoPermitidoChatbot(clientePhone).permitido) {
                   console.log(`[Meta Filtro Teste] Echo ignorado para ${clientePhone} (fora da lista de contatos de teste).`);
+                  metaWhatsappService.recordWebhookLog({
+                    origem,
+                    projectSlug,
+                    status: 'echo_bloqueado_teste',
+                    from: clientePhone,
+                    phoneNumberId,
+                    messageId: echo.id || '',
+                    type: echo.type || 'echo',
+                    texto,
+                    motivo: 'Echo ignorado (fora da lista de contatos de teste)'
+                  });
                   continue;
                 }
                 console.log(`[Meta Echo] Atendente humano respondeu para ${clientePhone} -> pausando IA.`);
+                metaWhatsappService.recordWebhookLog({
+                  origem,
+                  projectSlug,
+                  status: 'echo_humano',
+                  from: clientePhone,
+                  phoneNumberId,
+                  messageId: echo.id || '',
+                  type: echo.type || 'echo',
+                  texto,
+                  motivo: 'Atendente respondeu pelo app -> IA pausada'
+                });
                 await chatbotService.registrarInteracaoHumana({
                   phone: clientePhone,
                   texto,
@@ -101,9 +151,30 @@ router.post(
             if (Array.isArray(value.statuses)) {
               for (const st of value.statuses) {
                 if (st.status === 'failed' || Array.isArray(st.errors)) {
+                  const errResumo = JSON.stringify(st.errors || st).slice(0, 200);
                   console.error(`[Meta Status] ❌ Falha no envio da mensagem ${st.id} para ${st.recipient_id}:`, JSON.stringify(st.errors || st));
+                  metaWhatsappService.recordWebhookLog({
+                    origem,
+                    projectSlug,
+                    status: 'status_falha',
+                    from: st.recipient_id || '',
+                    phoneNumberId,
+                    messageId: st.id || '',
+                    type: 'status',
+                    motivo: errResumo
+                  });
                 } else {
                   console.log(`[Meta Status] Mensagem ${st.id}: ${st.status}`);
+                  metaWhatsappService.recordWebhookLog({
+                    origem,
+                    projectSlug,
+                    status: 'status_entrega',
+                    from: st.recipient_id || '',
+                    phoneNumberId,
+                    messageId: st.id || '',
+                    type: 'status',
+                    motivo: `Status: ${st.status || 'desconhecido'}`
+                  });
                 }
               }
             }
@@ -114,12 +185,25 @@ router.post(
               for (const message of value.messages) {
                 if (isDuplicateMetaMessage(message.id)) {
                   console.log(`[Meta Deduplicação] Mensagem ${message.id} já processada recentemente — ignorando retry da Meta.`);
+                  metaWhatsappService.recordWebhookLog({
+                    origem,
+                    projectSlug,
+                    status: 'ignorado_duplicado',
+                    from: String(message.from || '').replace(/\D/g, ''),
+                    contactName,
+                    phoneNumberId,
+                    messageId: message.id || '',
+                    type: message.type || 'text',
+                    motivo: 'Retry duplicado da Meta ignorado'
+                  });
                   continue;
                 }
                 await processarMensagemMetaRecebida({
                   message,
                   contactName,
-                  phoneNumberId
+                  phoneNumberId,
+                  origem,
+                  projectSlug
                 });
               }
             }
@@ -149,10 +233,11 @@ function extrairTextoSimplesMeta(message) {
   return '';
 }
 
-async function processarMensagemMetaRecebida({ message, contactName, phoneNumberId }) {
+async function processarMensagemMetaRecebida({ message, contactName, phoneNumberId, origem = 'meta_direto', projectSlug = '' }) {
   const from = String(message.from || '').replace(/\D/g, '');
   const messageId = message.id;
   const type = message.type || 'text';
+  const preview = extrairTextoSimplesMeta(message).trim() || `[${type}]`;
 
   if (!from) return;
 
@@ -160,10 +245,34 @@ async function processarMensagemMetaRecebida({ message, contactName, phoneNumber
   const checagemTeste = dbService.isContatoPermitidoChatbot(from);
   if (!checagemTeste.permitido) {
     console.log(`[Meta Filtro Teste] Mensagem ignorada de ${contactName} (${from}) — fora da lista de contatos de teste.`);
+    metaWhatsappService.recordWebhookLog({
+      origem,
+      projectSlug,
+      status: 'bloqueado_modo_teste',
+      from,
+      contactName,
+      phoneNumberId,
+      messageId,
+      type,
+      texto: preview,
+      motivo: 'Número fora da lista de contatos de teste cadastrada na tela'
+    });
     return;
   }
 
   console.log(`[Meta WhatsApp] Mensagem recebida de ${contactName} (${from}) | tipo=${type} | id=${messageId}`);
+  metaWhatsappService.recordWebhookLog({
+    origem,
+    projectSlug,
+    status: 'recebido_enfileirado',
+    from,
+    contactName,
+    phoneNumberId,
+    messageId,
+    type,
+    texto: preview,
+    motivo: 'Mensagem recebida e encaminhada para fila da IA'
+  });
 
   // Marca como lida na Meta Cloud API
   metaWhatsappService.markAsRead(messageId, phoneNumberId).catch(() => {});
@@ -189,7 +298,7 @@ async function processarMensagemMetaRecebida({ message, contactName, phoneNumber
 
     // 2. ÁUDIO (PTT / voice / audio)
     if (type === 'audio' && message.audio?.id) {
-      const downloaded = await metaWhatsappService.downloadMedia(message.audio.id);
+      const downloaded = await metaWhatsappService.downloadMedia(message.audio.id, undefined, phoneNumberId);
       const processed = await mediaProcessorService.processarAudio({
         phone: from,
         buffer: downloaded.buffer,
@@ -209,7 +318,7 @@ async function processarMensagemMetaRecebida({ message, contactName, phoneNumber
 
     // 3. VÍDEO
     if (type === 'video' && message.video?.id) {
-      const downloaded = await metaWhatsappService.downloadMedia(message.video.id);
+      const downloaded = await metaWhatsappService.downloadMedia(message.video.id, undefined, phoneNumberId);
       const processed = await mediaProcessorService.processarVideo({
         phone: from,
         buffer: downloaded.buffer,
@@ -230,7 +339,7 @@ async function processarMensagemMetaRecebida({ message, contactName, phoneNumber
 
     // 4. IMAGEM
     if (type === 'image' && message.image?.id) {
-      const downloaded = await metaWhatsappService.downloadMedia(message.image.id);
+      const downloaded = await metaWhatsappService.downloadMedia(message.image.id, undefined, phoneNumberId);
       const processed = await mediaProcessorService.processarImagemOuDocumento({
         phone: from,
         buffer: downloaded.buffer,
@@ -252,7 +361,7 @@ async function processarMensagemMetaRecebida({ message, contactName, phoneNumber
 
     // 5. DOCUMENTO (PDF, DXF, DWG, etc.)
     if (type === 'document' && message.document?.id) {
-      const downloaded = await metaWhatsappService.downloadMedia(message.document.id);
+      const downloaded = await metaWhatsappService.downloadMedia(message.document.id, undefined, phoneNumberId);
       const processed = await mediaProcessorService.processarImagemOuDocumento({
         phone: from,
         buffer: downloaded.buffer,
@@ -277,6 +386,18 @@ async function processarMensagemMetaRecebida({ message, contactName, phoneNumber
     console.log(`[Meta WhatsApp] Tipo de mensagem não suportado para orçamento: ${type}`);
   } catch (err) {
     console.error(`[Meta WhatsApp] Erro ao processar mídia/mensagem (${type}) de ${from}:`, err.message);
+    metaWhatsappService.recordWebhookLog({
+      origem,
+      projectSlug,
+      status: 'erro_processamento',
+      from,
+      contactName,
+      phoneNumberId,
+      messageId,
+      type,
+      texto: preview,
+      motivo: err.message
+    });
     // Mesmo em caso de erro ao baixar mídia, avisa o debounce com fallback textual para não deixar o cliente sem resposta
     chatbotService.enfileirarMensagem({
       phone: from,

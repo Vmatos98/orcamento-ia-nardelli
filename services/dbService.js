@@ -477,10 +477,11 @@ const CONFIG_PADRAO = {
   chatbotContatosTeste: [],
   automatasHubUrl: process.env.AUTOMATAS_HUB_URL || "https://api.automatas.tech",
   automatasSiteUrl: process.env.AUTOMATAS_SITE_URL || "https://automatas.tech",
-  automatasLoginJwt: process.env.AUTOMATAS_LOGIN_JWT || "",
-  automatasProjectApiKey: process.env.AUTOMATAS_PROJECT_API_KEY || "",
-  automatasWebhookUrl: process.env.AUTOMATAS_WEBHOOK_URL || "",
-  automatasWebhookSecret: process.env.AUTOMATAS_WEBHOOK_SECRET || ""
+  automatasLoginJwt: "",
+  automatasProjectApiKey: "",
+  automatasWebhookUrl: "",
+  automatasWebhookSecret: "",
+  automatasHubGerenciadoNaTela: false
 };
 
 const SEED_ORCAMENTOS = [];
@@ -687,7 +688,8 @@ class DatabaseService {
 
   getConfig() {
     const db = this.read();
-    const cfg = { ...CONFIG_PADRAO, ...(db.config || {}) };
+    const rawCfg = db.config || {};
+    const cfg = { ...CONFIG_PADRAO, ...rawCfg };
     if (!cfg.openrouterApiKey && process.env.OPENROUTER_API_KEY) {
       cfg.openrouterApiKey = process.env.OPENROUTER_API_KEY;
     }
@@ -715,24 +717,39 @@ class DatabaseService {
     if (!cfg.groqApiKey && process.env.GROQ_API_KEY) {
       cfg.groqApiKey = process.env.GROQ_API_KEY;
     }
-    if (!cfg.automatasHubUrl && process.env.AUTOMATAS_HUB_URL) {
-      cfg.automatasHubUrl = process.env.AUTOMATAS_HUB_URL;
+    const hasOwn = (k) => Object.prototype.hasOwnProperty.call(rawCfg, k);
+    const hubGerenciadoNaTela = Boolean(
+      rawCfg.automatasHubGerenciadoNaTela ||
+      hasOwn('automatasLoginJwt') ||
+      hasOwn('automatasProjectApiKey')
+    );
+    if (!hubGerenciadoNaTela) {
+      if (!hasOwn('automatasHubUrl') && !cfg.automatasHubUrl && process.env.AUTOMATAS_HUB_URL) {
+        cfg.automatasHubUrl = process.env.AUTOMATAS_HUB_URL;
+      }
+      if (!hasOwn('automatasSiteUrl') && !cfg.automatasSiteUrl && process.env.AUTOMATAS_SITE_URL) {
+        cfg.automatasSiteUrl = process.env.AUTOMATAS_SITE_URL;
+      }
+      if (!hasOwn('automatasLoginJwt') && process.env.AUTOMATAS_LOGIN_JWT) {
+        cfg.automatasLoginJwt = process.env.AUTOMATAS_LOGIN_JWT;
+      }
+      if (!hasOwn('automatasProjectApiKey') && process.env.AUTOMATAS_PROJECT_API_KEY) {
+        cfg.automatasProjectApiKey = process.env.AUTOMATAS_PROJECT_API_KEY;
+      }
+      if (!hasOwn('automatasWebhookUrl') && process.env.AUTOMATAS_WEBHOOK_URL) {
+        cfg.automatasWebhookUrl = process.env.AUTOMATAS_WEBHOOK_URL;
+      }
+      if (!hasOwn('automatasWebhookSecret') && process.env.AUTOMATAS_WEBHOOK_SECRET) {
+        cfg.automatasWebhookSecret = process.env.AUTOMATAS_WEBHOOK_SECRET;
+      }
     }
-    if (!cfg.automatasSiteUrl && process.env.AUTOMATAS_SITE_URL) {
-      cfg.automatasSiteUrl = process.env.AUTOMATAS_SITE_URL;
+    if (!String(cfg.automatasHubUrl || '').trim()) {
+      cfg.automatasHubUrl = 'https://api.automatas.tech';
     }
-    if (!cfg.automatasLoginJwt && process.env.AUTOMATAS_LOGIN_JWT) {
-      cfg.automatasLoginJwt = process.env.AUTOMATAS_LOGIN_JWT;
+    if (!String(cfg.automatasSiteUrl || '').trim()) {
+      cfg.automatasSiteUrl = 'https://automatas.tech';
     }
-    if (!cfg.automatasProjectApiKey && process.env.AUTOMATAS_PROJECT_API_KEY) {
-      cfg.automatasProjectApiKey = process.env.AUTOMATAS_PROJECT_API_KEY;
-    }
-    if (!cfg.automatasWebhookUrl && process.env.AUTOMATAS_WEBHOOK_URL) {
-      cfg.automatasWebhookUrl = process.env.AUTOMATAS_WEBHOOK_URL;
-    }
-    if (!cfg.automatasWebhookSecret && process.env.AUTOMATAS_WEBHOOK_SECRET) {
-      cfg.automatasWebhookSecret = process.env.AUTOMATAS_WEBHOOK_SECRET;
-    }
+    cfg.automatasHubGerenciadoNaTela = hubGerenciadoNaTela;
     cfg.usarModeloAprendizagem = this.isModeloAprendizagemAtivo();
     return cfg;
   }
@@ -757,7 +774,44 @@ class DatabaseService {
 
   saveConfig(newConfig) {
     const db = this.read();
-    db.config = { ...db.config, ...newConfig };
+    const prevCfg = db.config || {};
+    const incoming = { ...(newConfig || {}) };
+    const hubKeys = [
+      'automatasHubUrl',
+      'automatasSiteUrl',
+      'automatasLoginJwt',
+      'automatasProjectApiKey',
+      'automatasWebhookUrl',
+      'automatasWebhookSecret'
+    ];
+    const hasOwn = (obj, k) => Object.prototype.hasOwnProperty.call(obj, k);
+    const touchesHub = hubKeys.some(k => hasOwn(incoming, k));
+
+    if (touchesHub) {
+      for (const k of hubKeys) {
+        if (hasOwn(incoming, k) && incoming[k] !== undefined && incoming[k] !== null) {
+          let val = String(incoming[k]).trim();
+          if (k === 'automatasHubUrl' || k === 'automatasSiteUrl') {
+            val = val.replace(/\/+$/, '');
+          }
+          incoming[k] = val;
+        }
+      }
+      incoming.automatasHubGerenciadoNaTela = true;
+
+      const apiKeyChanged =
+        hasOwn(incoming, 'automatasProjectApiKey') &&
+        incoming.automatasProjectApiKey !== String(prevCfg.automatasProjectApiKey || '').trim();
+      const jwtChanged =
+        hasOwn(incoming, 'automatasLoginJwt') &&
+        incoming.automatasLoginJwt !== String(prevCfg.automatasLoginJwt || '').trim();
+
+      if ((apiKeyChanged || jwtChanged) && !hasOwn(incoming, 'automatasWebhookSecret')) {
+        incoming.automatasWebhookSecret = '';
+      }
+    }
+
+    db.config = { ...prevCfg, ...incoming };
     this.write(db);
     return db.config;
   }
@@ -1441,7 +1495,7 @@ class DatabaseService {
 
   // ===================== LISTA DE CONTATOS DE TESTE DO CHATBOT =====================
   gerarVariantesTelefone(raw) {
-    const digits = String(raw || '').replace(/\D/g, '');
+    const digits = String(raw || '').replace(/\D/g, '').replace(/^0+/, '');
     const set = new Set();
     if (!digits || digits.length < 8) return set;
     set.add(digits);
@@ -1473,10 +1527,11 @@ class DatabaseService {
   }
 
   getContatosTesteChatbot() {
-    const cfg = this.getConfig();
+    const db = this.read();
+    const rawCfg = db.config || {};
     return {
-      modoSomenteTestes: Boolean(cfg.chatbotModoSomenteContatosTeste),
-      contatos: Array.isArray(cfg.chatbotContatosTeste) ? cfg.chatbotContatosTeste : []
+      modoSomenteTestes: Boolean(rawCfg.chatbotModoSomenteContatosTeste),
+      contatos: Array.isArray(rawCfg.chatbotContatosTeste) ? rawCfg.chatbotContatosTeste : []
     };
   }
 
@@ -1501,7 +1556,7 @@ class DatabaseService {
   }
 
   addContatoTesteChatbot({ nome = '', telefone = '' }) {
-    const digits = String(telefone || '').replace(/\D/g, '');
+    const digits = String(telefone || '').replace(/\D/g, '').replace(/^0+/, '');
     if (digits.length < 8) {
       throw new Error('Informe um número de telefone válido com DDD (mínimo 8 dígitos).');
     }

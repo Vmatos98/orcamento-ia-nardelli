@@ -164,6 +164,11 @@ class ChatbotService {
     const cleanPhone = metaWhatsappService.normalizePhone(item.phone);
     if (!cleanPhone) return;
 
+    if (dbService.isContatoPermitidoChatbot && !dbService.isContatoPermitidoChatbot(cleanPhone).permitido) {
+      console.log(`[Chatbot JEV Filtro Teste] Mensagem não enfileirada para ${cleanPhone} (fora da lista de contatos de teste).`);
+      return;
+    }
+
     const debounceMs = this.getDebounceMs();
     let entry = this.debounceBuffers.get(cleanPhone);
 
@@ -440,14 +445,18 @@ class ChatbotService {
       // 7. Envia resposta via Meta WhatsApp Cloud API (se não for simulador web)
       let envioMeta = null;
       if (enviarViaMeta && !modoSimulador) {
-        try {
-          envioMeta = await metaWhatsappService.sendTextMessage({
-            to: conversa.waId || cleanPhone,
-            text: respostaBot,
-            phoneNumberId: conversa.phoneNumberId
-          });
-        } catch (errMeta) {
-          console.error(`[Chatbot] Falha ao enviar resposta via Meta API para ${cleanPhone}:`, errMeta.message);
+        if (dbService.isContatoPermitidoChatbot && !dbService.isContatoPermitidoChatbot(cleanPhone).permitido) {
+          console.log(`[Chatbot JEV Filtro Teste] Envio bloqueado para ${cleanPhone} (fora da lista de contatos de teste).`);
+        } else {
+          try {
+            envioMeta = await metaWhatsappService.sendTextMessage({
+              to: conversa.waId || cleanPhone,
+              text: respostaBot,
+              phoneNumberId: conversa.phoneNumberId
+            });
+          } catch (errMeta) {
+            console.error(`[Chatbot] Falha ao enviar resposta via Meta API para ${cleanPhone}:`, errMeta.message);
+          }
         }
       }
 

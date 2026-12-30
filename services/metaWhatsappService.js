@@ -6,6 +6,42 @@ const dbService = require('./dbService');
  * Baseado na arquitetura de integração oficial (Graph API v24.0+, HMAC-SHA256, Coexistência e Download de Mídias)
  */
 class MetaWhatsAppService {
+  constructor() {
+    this.webhookLogs = [];
+  }
+
+  recordWebhookLog(entry = {}) {
+    const rawText = entry.texto !== undefined && entry.texto !== null ? String(entry.texto) : '';
+    const item = {
+      id: 'wlog_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+      timestamp: new Date().toISOString(),
+      origem: entry.origem || 'desconhecido',
+      status: entry.status || 'recebido',
+      motivo: entry.motivo || '',
+      from: entry.from || '',
+      contactName: entry.contactName || '',
+      phoneNumberId: entry.phoneNumberId || '',
+      messageId: entry.messageId || '',
+      type: entry.type || '',
+      texto: rawText.length > 200 ? rawText.slice(0, 200) + '…' : rawText,
+      projectSlug: entry.projectSlug || '',
+      httpStatus: entry.httpStatus || null
+    };
+    this.webhookLogs.unshift(item);
+    if (this.webhookLogs.length > 60) {
+      this.webhookLogs.length = 60;
+    }
+    return item;
+  }
+
+  getWebhookLogs(limit = 50) {
+    return this.webhookLogs.slice(0, limit);
+  }
+
+  clearWebhookLogs() {
+    this.webhookLogs = [];
+  }
+
   /**
    * Obtém credenciais ativas da Meta (prioriza configuração salva no sistema com fallback para .env)
    */
@@ -55,16 +91,16 @@ class MetaWhatsAppService {
 
   getHubConfig() {
     const cfg = dbService.getConfig ? dbService.getConfig() : {};
-    const hubUrl = String(cfg.automatasHubUrl || process.env.AUTOMATAS_HUB_URL || '')
+    const hubUrl = String(cfg.automatasHubUrl || 'https://api.automatas.tech')
       .trim()
       .replace(/\/+$/, '');
-    const siteUrl = String(cfg.automatasSiteUrl || process.env.AUTOMATAS_SITE_URL || 'https://automatas.tech')
+    const siteUrl = String(cfg.automatasSiteUrl || 'https://automatas.tech')
       .trim()
       .replace(/\/+$/, '');
-    const loginJwt = String(cfg.automatasLoginJwt || process.env.AUTOMATAS_LOGIN_JWT || '').trim();
-    const apiKey = String(cfg.automatasProjectApiKey || process.env.AUTOMATAS_PROJECT_API_KEY || '').trim();
-    const webhookUrl = String(cfg.automatasWebhookUrl || process.env.AUTOMATAS_WEBHOOK_URL || '').trim();
-    const webhookSecret = String(cfg.automatasWebhookSecret || process.env.AUTOMATAS_WEBHOOK_SECRET || '').trim();
+    const loginJwt = String(cfg.automatasLoginJwt || '').trim();
+    const apiKey = String(cfg.automatasProjectApiKey || '').trim();
+    const webhookUrl = String(cfg.automatasWebhookUrl || '').trim();
+    const webhookSecret = String(cfg.automatasWebhookSecret || '').trim();
     const hasApiKey = Boolean(apiKey);
     const hasLoginJwt = Boolean(loginJwt);
     return {
@@ -78,6 +114,39 @@ class MetaWhatsAppService {
       hasApiKey,
       hasLoginJwt
     };
+  }
+
+  assertContatoPermitidoModoTeste(cleanPhone) {
+    if (!dbService.isContatoPermitidoChatbot) return;
+    const check = dbService.isContatoPermitidoChatbot(cleanPhone);
+    if (!check.permitido) {
+      console.log(`[Meta Filtro Teste] Envio bloqueado para ${cleanPhone} — Modo Teste ativo e número fora da lista cadastrada na tela.`);
+      this.recordWebhookLog({
+        origem: 'envio_outbound',
+        status: 'bloqueado_modo_teste',
+        from: cleanPhone,
+        motivo: 'Envio bloqueado pelo Modo Teste (fora da lista cadastrada)'
+      });
+      const err = new Error(
+        `Envio bloqueado: Modo Teste ativo e o número ${cleanPhone} não está na lista de contatos permitidos cadastrada na tela.`
+      );
+      err.statusCode = 403;
+      err.code = 'TEST_MODE_BLOCKED';
+      throw err;
+    }
+  }
+
+  async _fetchHubMe(hubUrl, authHeaderName, authHeaderValue) {
+    try {
+      const resp = await fetch(`${hubUrl}/api/hub/v1/me`, {
+        headers: { [authHeaderName]: authHeaderValue },
+        signal: AbortSignal.timeout(10000)
+      });
+      const data = await resp.json().catch(() => ({}));
+      return { ok: Boolean(resp.ok && data.success !== false), status: resp.status, data };
+    } catch (err) {
+      return { ok: false, status: 0, data: { error: err.message } };
+    }
   }
 
   buildHubHeaders(hub, { preferJwt = false, headers = {} } = {}) {
@@ -140,18 +209,50 @@ class MetaWhatsAppService {
   /**
    * Testa a conexão oficial com a Meta Graph API e retorna dados do número cadastrado
    */
-  async testConnection({ phoneNumberId: overridePhoneId } = {}) {
-    const hub = this.getHubConfig();
-    if (!hub.hasApiKey) {
+  async testConnection({ phoneNumberId: overridePhoneId, hubUrl, apiKey, loginJwt } = {}) {
+    const baseHub = this.getHubConfig();
+    const effectiveHub = {
+      ...baseHub,
+      hubUrl: hubUrl !== undefined ? String(hubUrl).trim().replace(/\/+$/, '') : baseHub.hubUrl,
+      apiKey: apiKey !== undefined ? String(apiKey).trim() : baseHub.apiKey,
+      loginJwt: loginJwt !== undefined ? String(loginJwt).trim() : baseHub.loginJwt
+    };
+    effectiveHub.hasApiKey = Boolean(effectiveHub.apiKey);
+    effectiveHub.hasLoginJwt = Boolean(effectiveHub.loginJwt);
+    effectiveHub.enabled = Boolean(effectiveHub.hubUrl && (effectiveHub.hasApiKey || effectiveHub.hasLoginJwt));
+
+    if (!effectiveHub.enabled) {
       return {
         sucesso: false,
-        erro: 'Configure a API Key do projeto (aut_live_...) do Automatas Hub para testar a conexão WhatsApp.'
+        erro: 'Configure o Token JWT ou a API Key do projeto (aut_live_...) do Automatas Hub para testar a conexão WhatsApp.'
       };
     }
+
     try {
+      const meHeaders = this.buildHubHeaders(effectiveHub);
+      const meHeaderName = meHeaders['x-api-key'] ? 'x-api-key' : 'x-project-jwt';
+      const meHeaderValue = meHeaders[meHeaderName];
+      const meRes = await this._fetchHubMe(effectiveHub.hubUrl, meHeaderName, meHeaderValue);
+      if (!meRes.ok) {
+        return {
+          sucesso: false,
+          erro: meRes.data?.error || `Erro HTTP ${meRes.status} ao validar credenciais no Hub Automatas`
+        };
+      }
+
+      const accounts = Array.isArray(meRes.data?.accounts) ? meRes.data.accounts : [];
+      if (accounts.length === 0 && !overridePhoneId) {
+        return {
+          sucesso: true,
+          semNumeroConectado: true,
+          projeto: meRes.data?.project?.name || '',
+          mensagem: 'Credenciais válidas no Automatas Hub, mas ainda não há número WhatsApp conectado a este projeto.'
+        };
+      }
+
       const q = overridePhoneId ? `?phoneNumberId=${encodeURIComponent(overridePhoneId)}` : '';
-      const resp = await fetch(`${hub.hubUrl}/api/hub/v1/phone/test${q}`, {
-        headers: this.buildHubHeaders(hub),
+      const resp = await fetch(`${effectiveHub.hubUrl}/api/hub/v1/phone/test${q}`, {
+        headers: this.buildHubHeaders(effectiveHub),
         signal: AbortSignal.timeout(15000)
       });
       const data = await resp.json().catch(() => ({}));
@@ -184,13 +285,30 @@ class MetaWhatsAppService {
     if (req.headers['x-automatas-hub'] === '1' || req.headers['x-automatas-signature']) {
       const hub = this.getHubConfig();
       const hubSig = req.headers['x-automatas-signature'];
+      const projectSlug = String(req.headers['x-automatas-project-slug'] || '');
       if (!hub.webhookSecret) {
         return next();
       }
       if (!hubSig || typeof hubSig !== 'string') {
+        console.warn('[Meta Segurança] POST /api/webhook/meta rejeitado: X-Automatas-Signature ausente.');
+        this.recordWebhookLog({
+          origem: 'automatas_hub',
+          status: 'bloqueado_assinatura',
+          httpStatus: 401,
+          projectSlug,
+          motivo: 'Assinatura X-Automatas-Signature ausente.'
+        });
         return res.status(401).json({ erro: 'Assinatura X-Automatas-Signature ausente.' });
       }
       if (!req.rawBody) {
+        console.warn('[Meta Segurança] POST /api/webhook/meta rejeitado: rawBody ausente para validar assinatura do Hub.');
+        this.recordWebhookLog({
+          origem: 'automatas_hub',
+          status: 'bloqueado_assinatura',
+          httpStatus: 500,
+          projectSlug,
+          motivo: 'rawBody ausente para validar assinatura do Hub.'
+        });
         return res.status(500).json({ erro: 'rawBody ausente para validar assinatura do Hub.' });
       }
       try {
@@ -199,10 +317,26 @@ class MetaWhatsAppService {
         const expBuf = Buffer.from(expected, 'utf8');
         const sigBuf = Buffer.from(hubSig, 'utf8');
         if (expBuf.length !== sigBuf.length || !crypto.timingSafeEqual(expBuf, sigBuf)) {
+          console.warn('[Meta Segurança] Assinatura X-Automatas-Signature inválida! Requisição bloqueada.');
+          this.recordWebhookLog({
+            origem: 'automatas_hub',
+            status: 'bloqueado_assinatura',
+            httpStatus: 401,
+            projectSlug,
+            motivo: 'Assinatura HMAC X-Automatas-Signature inválida (webhookSecret divergente).'
+          });
           return res.status(401).json({ erro: 'Assinatura do Automatas Hub inválida.' });
         }
         return next();
       } catch (err) {
+        console.warn('[Meta Segurança] Falha ao validar assinatura do Hub:', err.message);
+        this.recordWebhookLog({
+          origem: 'automatas_hub',
+          status: 'bloqueado_assinatura',
+          httpStatus: 500,
+          projectSlug,
+          motivo: 'Falha ao validar assinatura do Hub: ' + err.message
+        });
         return res.status(500).json({ erro: 'Falha ao validar assinatura do Hub: ' + err.message });
       }
     }
@@ -220,12 +354,24 @@ class MetaWhatsAppService {
 
     if (!signatureHeader || typeof signatureHeader !== 'string') {
       console.warn('[Meta Segurança] POST /api/webhook/meta rejeitado: cabeçalho X-Hub-Signature-256 ausente.');
+      this.recordWebhookLog({
+        origem: 'meta_direto',
+        status: 'bloqueado_assinatura',
+        httpStatus: 401,
+        motivo: 'Assinatura X-Hub-Signature-256 ausente.'
+      });
       return res.status(401).json({ erro: 'Assinatura X-Hub-Signature-256 ausente.' });
     }
 
     const rawBody = req.rawBody;
     if (!rawBody) {
       console.error('[Meta Segurança] rawBody não capturado para validação de assinatura.');
+      this.recordWebhookLog({
+        origem: 'meta_direto',
+        status: 'bloqueado_assinatura',
+        httpStatus: 500,
+        motivo: 'rawBody ausente para validação de assinatura da Meta.'
+      });
       return res.status(500).json({ erro: 'Erro interno ao validar assinatura da requisição.' });
     }
 
@@ -241,12 +387,24 @@ class MetaWhatsAppService {
         !crypto.timingSafeEqual(expectedBuffer, signatureBuffer)
       ) {
         console.warn('[Meta Segurança] Assinatura X-Hub-Signature-256 inválida! Requisição bloqueada.');
+        this.recordWebhookLog({
+          origem: 'meta_direto',
+          status: 'bloqueado_assinatura',
+          httpStatus: 401,
+          motivo: 'Assinatura HMAC X-Hub-Signature-256 inválida.'
+        });
         return res.status(401).json({ erro: 'Assinatura da Meta inválida.' });
       }
 
       return next();
     } catch (err) {
       console.error('[Meta Segurança] Erro ao comparar assinaturas:', err.message);
+      this.recordWebhookLog({
+        origem: 'meta_direto',
+        status: 'bloqueado_assinatura',
+        httpStatus: 500,
+        motivo: 'Falha na verificação de assinatura da Meta: ' + err.message
+      });
       return res.status(500).json({ erro: 'Falha na verificação de assinatura.' });
     }
   }
@@ -286,8 +444,10 @@ class MetaWhatsAppService {
       throw new Error('Número de telefone de destino inválido.');
     }
 
+    this.assertContatoPermitidoModoTeste(cleanPhone);
+
     const hub = this.getHubConfig();
-    if (hub.hasApiKey && !overrideToken) {
+    if (hub.enabled && !overrideToken) {
       const partes = this.splitMessage(String(text || ''), 4000);
       const messageIds = [];
       let lastData = null;
@@ -319,9 +479,6 @@ class MetaWhatsAppService {
         messageIds,
         data: lastData
       };
-    }
-    if (hub.enabled && !hub.hasApiKey && !overrideToken && !this.resolveAccountToken(overridePhoneId)) {
-      throw new Error('Configure a API Key do projeto (aut_live_...) para enviar mensagens via Automatas Hub.');
     }
 
     const meta = this.getMetaConfig();
@@ -402,8 +559,10 @@ class MetaWhatsAppService {
       throw new Error('Telefone e nome do template são obrigatórios.');
     }
 
+    this.assertContatoPermitidoModoTeste(cleanPhone);
+
     const hub = this.getHubConfig();
-    if (hub.hasApiKey && !overrideToken) {
+    if (hub.enabled && !overrideToken) {
       const resp = await fetch(`${hub.hubUrl}/api/hub/v1/messages/template`, {
         method: 'POST',
         headers: this.buildHubHeaders(hub, { headers: { 'Content-Type': 'application/json' } }),
@@ -426,9 +585,6 @@ class MetaWhatsAppService {
         messageId: data.data?.messages?.[0]?.id || `hub_tpl_${Date.now()}`,
         data
       };
-    }
-    if (hub.enabled && !hub.hasApiKey && !overrideToken && !this.resolveAccountToken(overridePhoneId)) {
-      throw new Error('Configure a API Key do projeto (aut_live_...) para enviar templates via Automatas Hub.');
     }
 
     const meta = this.getMetaConfig();
@@ -497,8 +653,8 @@ class MetaWhatsAppService {
       throw new Error('mediaBase64 é obrigatório para upload de mídia.');
     }
     const hub = this.getHubConfig();
-    if (!hub.hasApiKey) {
-      throw new Error('Configure a API Key do projeto (aut_live_...) para enviar mídia pelo Automatas Hub.');
+    if (!hub.enabled) {
+      throw new Error('Configure o Token JWT ou a API Key do projeto (aut_live_...) para enviar mídia pelo Automatas Hub.');
     }
 
     this.validateDirectMediaSize(mediaBase64);
@@ -548,6 +704,7 @@ class MetaWhatsAppService {
     if (!cleanPhone) {
       throw new Error('Número de telefone de destino inválido.');
     }
+    this.assertContatoPermitidoModoTeste(cleanPhone);
     const allowedTypes = ['image', 'video', 'audio', 'document', 'sticker'];
     if (!allowedTypes.includes(String(type || '').trim())) {
       throw new Error(`Tipo de mídia inválido. Use um de: ${allowedTypes.join(', ')}.`);
@@ -557,8 +714,8 @@ class MetaWhatsAppService {
     }
 
     const hub = this.getHubConfig();
-    if (!hub.hasApiKey) {
-      throw new Error('Configure a API Key do projeto (aut_live_...) para enviar mídias pelo Automatas Hub.');
+    if (!hub.enabled) {
+      throw new Error('Configure o Token JWT ou a API Key do projeto (aut_live_...) para enviar mídias pelo Automatas Hub.');
     }
 
     if (mediaBase64 && !mediaUrl && !mediaId) {
@@ -602,7 +759,7 @@ class MetaWhatsAppService {
   async markAsRead(messageId, overridePhoneId) {
     if (!messageId) return;
     const hub = this.getHubConfig();
-    if (hub.hasApiKey) {
+    if (hub.enabled) {
       try {
         await fetch(`${hub.hubUrl}/api/hub/v1/messages/read`, {
           method: 'POST',
@@ -653,7 +810,7 @@ class MetaWhatsAppService {
     }
 
     const hub = this.getHubConfig();
-    if (hub.hasApiKey && !overrideToken) {
+    if (hub.enabled && !overrideToken) {
       const q = phoneNumberId ? `?phoneNumberId=${encodeURIComponent(phoneNumberId)}` : '';
       const resp = await fetch(`${hub.hubUrl}/api/hub/v1/media/${encodeURIComponent(mediaId)}${q}`, {
         headers: this.buildHubHeaders(hub),
@@ -670,9 +827,6 @@ class MetaWhatsAppService {
         fileSize: buffer.length,
         sha256: resp.headers.get('x-media-sha256') || null
       };
-    }
-    if (hub.enabled && !hub.hasApiKey && !overrideToken && !this.getMetaConfig().accessToken) {
-      throw new Error('Configure a API Key do projeto (aut_live_...) para baixar mídias via Automatas Hub.');
     }
 
     const meta = this.getMetaConfig();
@@ -780,12 +934,14 @@ class MetaWhatsAppService {
     }
 
     try {
-      const resp = await fetch(`${hub.hubUrl}/api/hub/v1/me`, {
-        headers: this.buildHubHeaders(hub),
-        signal: AbortSignal.timeout(10000)
-      });
-      const data = await resp.json().catch(() => ({}));
-      if (!resp.ok || !data.success) {
+      const [apiRes, jwtRes] = await Promise.all([
+        hub.hasApiKey ? this._fetchHubMe(hub.hubUrl, 'x-api-key', hub.apiKey) : Promise.resolve(null),
+        hub.hasLoginJwt ? this._fetchHubMe(hub.hubUrl, 'x-project-jwt', hub.loginJwt) : Promise.resolve(null)
+      ]);
+
+      // Caso 1: API Key informada e inválida, mas JWT é válido -> alerta explícito sem mascarar erro
+      if (hub.hasApiKey && apiRes && !apiRes.ok && hub.hasLoginJwt && jwtRes && jwtRes.ok) {
+        const projName = jwtRes.data?.project?.name || 'o projeto';
         return {
           ...localState,
           mode: 'hub',
@@ -798,10 +954,37 @@ class MetaWhatsAppService {
           hasHubApiKey: hub.hasApiKey,
           hubWebhookUrl: hub.webhookUrl,
           hasHubWebhookSecret: Boolean(hub.webhookSecret),
-          hubError: data.error || `Falha HTTP ${resp.status} no Hub Automatas`
+          hubError: `API Key (aut_live_...) inválida ou revogada no Automatas Hub (${apiRes.data?.error || 'HTTP ' + apiRes.status}). O Token JWT é válido para "${projName}", mas atualize ou limpe a API Key incorreta.`
         };
       }
 
+      // Caso 2: Todas as credenciais informadas falharam
+      const primaryRes = (apiRes && apiRes.ok) ? apiRes : ((jwtRes && jwtRes.ok) ? jwtRes : null);
+      if (!primaryRes) {
+        const erros = [];
+        if (hub.hasApiKey && apiRes && !apiRes.ok) {
+          erros.push(`API Key: ${apiRes.data?.error || `HTTP ${apiRes.status}`}`);
+        }
+        if (hub.hasLoginJwt && jwtRes && !jwtRes.ok) {
+          erros.push(`Token JWT: ${jwtRes.data?.error || `HTTP ${jwtRes.status}`}`);
+        }
+        return {
+          ...localState,
+          mode: 'hub',
+          hubEnabled: true,
+          hubConnected: false,
+          hubUrl: hub.hubUrl,
+          hubSiteUrl: hub.siteUrl,
+          hubLoginJwt: hub.loginJwt,
+          hasHubLoginJwt: hub.hasLoginJwt,
+          hasHubApiKey: hub.hasApiKey,
+          hubWebhookUrl: hub.webhookUrl,
+          hasHubWebhookSecret: Boolean(hub.webhookSecret),
+          hubError: erros.length > 0 ? erros.join(' | ') : 'Falha ao validar credenciais no Hub Automatas'
+        };
+      }
+
+      const data = primaryRes.data || {};
       const configPatch = {};
       const remoteSecret = String(data.project?.webhookSecret || '').trim();
       if (remoteSecret && remoteSecret !== hub.webhookSecret) {
@@ -813,20 +996,43 @@ class MetaWhatsAppService {
       }
 
       let effectiveLoginJwt = String(data.project?.loginJwt || hub.loginJwt || '').trim();
-      if (hub.hasApiKey && !effectiveLoginJwt) {
-        try {
-          const dashResp = await fetch(`${hub.hubUrl}/api/hub/v1/dashboard`, {
-            headers: { 'x-api-key': hub.apiKey },
-            signal: AbortSignal.timeout(8000)
-          });
-          const dashData = await dashResp.json().catch(() => ({}));
-          const fetchedJwt = String(dashData?.project?.loginJwt || '').trim();
-          if (dashResp.ok && fetchedJwt) {
-            effectiveLoginJwt = fetchedJwt;
-            configPatch.automatasLoginJwt = fetchedJwt;
+      let hubWarning = '';
+
+      if (apiRes && apiRes.ok) {
+        const jwtInvalid = hub.hasLoginJwt && jwtRes && !jwtRes.ok;
+        const jwtMismatched =
+          hub.hasLoginJwt &&
+          jwtRes &&
+          jwtRes.ok &&
+          apiRes.data?.project?.id &&
+          jwtRes.data?.project?.id &&
+          String(jwtRes.data.project.id) !== String(apiRes.data.project.id);
+
+        if (!effectiveLoginJwt || jwtInvalid || jwtMismatched) {
+          try {
+            const dashResp = await fetch(`${hub.hubUrl}/api/hub/v1/dashboard`, {
+              headers: { 'x-api-key': hub.apiKey },
+              signal: AbortSignal.timeout(8000)
+            });
+            const dashData = await dashResp.json().catch(() => ({}));
+            const fetchedJwt = String(dashData?.project?.loginJwt || '').trim();
+            if (dashResp.ok && fetchedJwt) {
+              effectiveLoginJwt = fetchedJwt;
+              configPatch.automatasLoginJwt = fetchedJwt;
+              if (jwtInvalid || jwtMismatched) {
+                hubWarning = 'O Token JWT informado estava inválido ou era de outro projeto e foi atualizado automaticamente pelo Automatas Hub usando a API Key válida.';
+              }
+            } else if (jwtInvalid || jwtMismatched) {
+              hubWarning = 'A API Key é válida, mas não foi possível atualizar o Token JWT automaticamente.';
+            }
+          } catch {
+            if (jwtInvalid || jwtMismatched) {
+              hubWarning = 'A API Key é válida, mas ocorreu erro ao sincronizar o Token JWT automaticamente.';
+            }
           }
-        } catch { }
+        }
       }
+
       if (Object.keys(configPatch).length > 0 && dbService.saveConfig) {
         dbService.saveConfig(configPatch);
       }
@@ -855,9 +1061,10 @@ class MetaWhatsAppService {
         hubWebhookUrl: finalWebhookUrl,
         hasHubWebhookSecret: Boolean(finalWebhookSecret),
         hubProject: data.project ? publicProject : null,
+        ...(hubWarning ? { hubWarning } : {}),
         connected: accounts.length > 0,
         activePhoneNumberId: activeId || activeAccount?.phoneNumberId || '',
-        hasAccessToken: hub.hasApiKey,
+        hasAccessToken: hub.hasApiKey || Boolean(effectiveLoginJwt),
         activeAccount,
         accounts
       };
@@ -881,19 +1088,24 @@ class MetaWhatsAppService {
 
   async saveAndSyncHubConfig({ hubUrl, siteUrl, loginJwt, apiKey, webhookSecret, webhookUrl } = {}) {
     const prevHub = this.getHubConfig();
-    const patch = {};
+    const patch = { automatasHubGerenciadoNaTela: true };
     if (hubUrl !== undefined) patch.automatasHubUrl = String(hubUrl).trim().replace(/\/+$/, '');
     if (siteUrl !== undefined) patch.automatasSiteUrl = String(siteUrl).trim().replace(/\/+$/, '');
     if (loginJwt !== undefined) patch.automatasLoginJwt = String(loginJwt).trim();
     if (apiKey !== undefined) {
       const trimmedKey = String(apiKey).trim();
       patch.automatasProjectApiKey = trimmedKey;
-      if (trimmedKey !== prevHub.apiKey && loginJwt === undefined) {
-        patch.automatasLoginJwt = '';
-      }
     }
     if (webhookUrl !== undefined) patch.automatasWebhookUrl = String(webhookUrl).trim();
-    if (webhookSecret !== undefined) patch.automatasWebhookSecret = String(webhookSecret).trim();
+    if (webhookSecret !== undefined) {
+      patch.automatasWebhookSecret = String(webhookSecret).trim();
+    } else {
+      const apiKeyChanged = apiKey !== undefined && String(apiKey).trim() !== prevHub.apiKey;
+      const jwtChanged = loginJwt !== undefined && String(loginJwt).trim() !== prevHub.loginJwt;
+      if (apiKeyChanged || jwtChanged) {
+        patch.automatasWebhookSecret = '';
+      }
+    }
     dbService.saveConfig(patch);
 
     const hub = this.getHubConfig();
@@ -901,41 +1113,74 @@ class MetaWhatsAppService {
       throw new Error('Informe a URL do Hub e o Token de Login (JWT) ou a API Key do projeto (aut_live_...).');
     }
 
+    const state = await this.getPublicAuthStateAsync();
+    const freshHub = this.getHubConfig();
+
     let webhookSynced = false;
-    let hubWarning = '';
-    const targetWebhookUrl = String(webhookUrl !== undefined ? webhookUrl : hub.webhookUrl || '').trim();
-    if (targetWebhookUrl) {
-      if (hub.hasApiKey) {
-        try {
-          const wbResp = await fetch(`${hub.hubUrl}/api/hub/v1/webhook`, {
-            method: 'PATCH',
-            headers: {
-              'Content-Type': 'application/json',
-              'x-api-key': hub.apiKey
-            },
-            body: JSON.stringify({ webhookUrl: targetWebhookUrl }),
-            signal: AbortSignal.timeout(10000)
-          });
-          const wbData = await wbResp.json().catch(() => ({}));
-          if (wbResp.ok && wbData.success !== false) {
-            webhookSynced = true;
-          } else {
-            hubWarning = wbData.error || `Falha HTTP ${wbResp.status} ao registrar webhook no Hub Automatas.`;
-          }
-        } catch (err) {
-          hubWarning = `Não foi possível registrar webhook no Hub Automatas: ${err.message}`;
+    const warnings = [];
+    if (state.hubWarning) warnings.push(state.hubWarning);
+
+    const targetWebhookUrl = String(webhookUrl !== undefined ? webhookUrl : freshHub.webhookUrl || '').trim();
+    if (state.hubConnected && targetWebhookUrl) {
+      try {
+        const wbResp = await fetch(`${freshHub.hubUrl}/api/hub/v1/webhook`, {
+          method: 'PATCH',
+          headers: this.buildHubHeaders(freshHub, { headers: { 'Content-Type': 'application/json' } }),
+          body: JSON.stringify({ webhookUrl: targetWebhookUrl }),
+          signal: AbortSignal.timeout(10000)
+        });
+        const wbData = await wbResp.json().catch(() => ({}));
+        if (wbResp.ok && wbData.success !== false) {
+          webhookSynced = true;
+        } else {
+          warnings.push(wbData.error || `Falha HTTP ${wbResp.status} ao registrar webhook no Hub Automatas.`);
         }
-      } else {
-        hubWarning = 'Token de Login (JWT) salvo! Para registrar o webhook automaticamente e receber/enviar dados do WhatsApp, informe também a API Key (aut_live_...).';
+      } catch (err) {
+        warnings.push(`Não foi possível registrar webhook no Hub Automatas: ${err.message}`);
       }
     }
 
-    const state = await this.getPublicAuthStateAsync();
+    const combinedWarning = warnings.join(' · ');
     return {
       ...state,
       webhookSynced,
-      ...(hubWarning ? { hubWarning } : {})
+      ...(combinedWarning ? { hubWarning: combinedWarning } : {})
     };
+  }
+
+  async createConnectTicket({ scopes = ['connect:whatsapp'], ttlSeconds = 300 } = {}) {
+    const hub = this.getHubConfig();
+    if (!hub.enabled) {
+      return {
+        sucesso: false,
+        erro: 'Configure o Token JWT ou a API Key do projeto no Automatas Hub antes de gerar ticket de conexão.'
+      };
+    }
+    try {
+      const resp = await fetch(`${hub.hubUrl}/api/hub/v1/connect-ticket`, {
+        method: 'POST',
+        headers: this.buildHubHeaders(hub, { headers: { 'Content-Type': 'application/json' } }),
+        body: JSON.stringify({ scopes, ttlSeconds }),
+        signal: AbortSignal.timeout(10000)
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok || data.success === false || !data.ticket) {
+        return {
+          sucesso: false,
+          erro: data.error || `HTTP ${resp.status} ao gerar ticket de conexão no Automatas Hub`
+        };
+      }
+      return {
+        sucesso: true,
+        ticket: data.ticket,
+        ticketId: data.ticketId || null,
+        expiresAt: data.expiresAt || null,
+        connectFragment: data.connectFragment || `#ticket=${encodeURIComponent(data.ticket)}`,
+        siteUrl: hub.siteUrl
+      };
+    } catch (err) {
+      return { sucesso: false, erro: `Falha ao gerar ticket de conexão: ${err.message}` };
+    }
   }
 
   async ativarConexaoManual({ phoneNumberId, accessToken, wabaId, businessId, verifyToken, appSecret, apiVersion, usarEnv = false } = {}) {
@@ -1026,7 +1271,7 @@ class MetaWhatsAppService {
 
   async triggerCoexistenceSync(phoneNumberId, overrideToken) {
     const hub = this.getHubConfig();
-    if (hub.hasApiKey && !overrideToken) {
+    if (hub.enabled && !overrideToken) {
       const resp = await fetch(`${hub.hubUrl}/api/hub/v1/coexistence/sync`, {
         method: 'POST',
         headers: this.buildHubHeaders(hub, { headers: { 'Content-Type': 'application/json' } }),
@@ -1042,12 +1287,6 @@ class MetaWhatsAppService {
         syncedAt: sr.syncedAt || new Date().toISOString(),
         warnings: Array.isArray(sr.warnings) ? sr.warnings : (data.error ? [data.error] : []),
         ...(await this.getPublicAuthStateAsync())
-      };
-    }
-    if (hub.enabled && !hub.hasApiKey && !overrideToken && !this.resolveAccountToken(phoneNumberId)) {
-      return {
-        sucesso: false,
-        erro: 'Configure a API Key do projeto (aut_live_...) para sincronizar pelo Automatas Hub.'
       };
     }
 
@@ -1407,7 +1646,7 @@ class MetaWhatsAppService {
 
   async selectActiveAccount(phoneNumberId) {
     const hub = this.getHubConfig();
-    if (hub.hasApiKey) {
+    if (hub.enabled) {
       const resp = await fetch(`${hub.hubUrl}/api/hub/v1/accounts/select`, {
         method: 'POST',
         headers: this.buildHubHeaders(hub, { headers: { 'Content-Type': 'application/json' } }),
@@ -1421,12 +1660,6 @@ class MetaWhatsAppService {
       return {
         sucesso: true,
         ...(await this.getPublicAuthStateAsync())
-      };
-    }
-    if (hub.enabled && !hub.hasApiKey) {
-      return {
-        sucesso: false,
-        erro: 'Configure a API Key do projeto (aut_live_...) para alternar contas no Automatas Hub.'
       };
     }
 
@@ -1453,7 +1686,7 @@ class MetaWhatsAppService {
 
   async disconnectAccount(phoneNumberId) {
     const hub = this.getHubConfig();
-    if (hub.hasApiKey) {
+    if (hub.enabled) {
       const resp = await fetch(
         `${hub.hubUrl}/api/hub/v1/accounts/${encodeURIComponent(phoneNumberId)}`,
         {
@@ -1467,12 +1700,6 @@ class MetaWhatsAppService {
         sucesso: Boolean(data.success !== false),
         removido: Boolean(data.removed),
         ...(await this.getPublicAuthStateAsync())
-      };
-    }
-    if (hub.enabled && !hub.hasApiKey) {
-      return {
-        sucesso: false,
-        erro: 'Configure a API Key do projeto (aut_live_...) para remover contas no Automatas Hub.'
       };
     }
 
