@@ -5252,16 +5252,24 @@ async function carregarLogsWebhookMeta() {
       const modoTxt = data.modoSomenteTestes
         ? `<b>Modo Teste ATIVO</b> (${qtdContatos} contato${qtdContatos === 1 ? '' : 's'} permitido${qtdContatos === 1 ? '' : 's'})`
         : '<b>Modo Aberto</b> (respondendo todos os contatos)';
-      hintEl.innerHTML = `Mostra os últimos 50 eventos em <code>/api/webhook/meta</code> (em memória) · ${modoTxt}`;
+      hintEl.innerHTML = `Mostra os últimos 80 eventos recebidos e enviados (<code>/api/webhook/meta</code>, <code>/api/webhook/site</code> e envios para Automatas Hub / Meta) · ${modoTxt}`;
     }
     const logs = Array.isArray(data.logs) ? data.logs : [];
     if (logs.length === 0) {
-      bodyEl.innerHTML = '<div style="color:var(--texto-suave);">Nenhum evento recebido em <code>/api/webhook/meta</code> desde a última inicialização do servidor.</div>';
+      bodyEl.innerHTML = '<div style="color:var(--texto-suave);">Nenhum evento recebido ou enviado desde a última inicialização do servidor.</div>';
       return;
     }
     const badgeEstilo = (status) => {
       switch (status) {
         case 'recebido_enfileirado': return { bg: '#DCFCE7', fg: '#166534', bd: '#86EFAC', label: '✅ Recebido / Enfileirado' };
+        case 'enviado_sucesso': return { bg: '#DBEAFE', fg: '#1E40AF', bd: '#93C5FD', label: '📤 Enviado' };
+        case 'enviado_simulado': return { bg: '#F3E8FF', fg: '#6B21A8', bd: '#D8B4FE', label: '🧪 Enviado Simulado' };
+        case 'envio_erro': return { bg: '#FEE2E2', fg: '#991B1B', bd: '#FCA5A5', label: '❌ Erro no Envio' };
+        case 'webhook_sync_ok': return { bg: '#DCFCE7', fg: '#166534', bd: '#86EFAC', label: '🔗 Webhook Registrado' };
+        case 'webhook_sync_erro': return { bg: '#FEE2E2', fg: '#991B1B', bd: '#FCA5A5', label: '❌ Erro Registro Webhook' };
+        case 'verificacao_ok': return { bg: '#DCFCE7', fg: '#166534', bd: '#86EFAC', label: '✅ Verificação GET OK' };
+        case 'verificacao_falha': return { bg: '#FEE2E2', fg: '#991B1B', bd: '#FCA5A5', label: '🔒 Verificação GET Falhou' };
+        case 'site_webhook_recebido': return { bg: '#E0F2FE', fg: '#075985', bd: '#7DD3FC', label: '🌐 Webhook Site' };
         case 'bloqueado_modo_teste': return { bg: '#FEF3C7', fg: '#92400E', bd: '#FDE68A', label: '🧪 Bloqueado (Modo Teste)' };
         case 'echo_bloqueado_teste': return { bg: '#FEF3C7', fg: '#92400E', bd: '#FDE68A', label: '🧪 Echo Bloqueado' };
         case 'echo_humano': return { bg: '#DBEAFE', fg: '#1E40AF', bd: '#93C5FD', label: '👤 Echo Humano' };
@@ -5274,21 +5282,29 @@ async function carregarLogsWebhookMeta() {
     };
     bodyEl.innerHTML = logs.map(item => {
       const b = badgeEstilo(item.status);
+      const isOutbound = item.direcao === 'outbound';
+      const dirStyle = isOutbound
+        ? 'background:#EFF6FF; color:#1D4ED8; border:1px solid #BFDBFE;'
+        : 'background:#F1F5F9; color:#334155; border:1px solid #CBD5E1;';
+      const dirLabel = isOutbound ? '➡️ ENVIADO' : '⬅️ RECEBIDO';
       const hora = item.timestamp
         ? new Date(item.timestamp).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
         : '--:--:--';
-      const contato = [item.contactName, item.from].filter(Boolean).join(' · ');
+      const contatoRaw = [item.contactName, item.from].filter(Boolean).join(' · ');
+      const contato = contatoRaw ? `${isOutbound ? 'Para: ' : 'De: '}${contatoRaw}` : '';
       const meta = [
+        item.endpoint || '',
         item.origem ? `origem: ${item.origem}` : '',
         item.type ? `tipo: ${item.type}` : '',
         item.projectSlug ? `proj: ${item.projectSlug}` : '',
-        item.httpStatus ? `HTTP ${item.httpStatus}` : ''
+        item.httpStatus !== null && item.httpStatus !== undefined ? `HTTP ${item.httpStatus}` : ''
       ].filter(Boolean).join(' | ');
       return `
-        <div style="padding:7px 9px; margin-bottom:6px; background:#fff; border:1px solid var(--linha); border-radius:4px;">
+        <div style="padding:7px 9px; margin-bottom:6px; background:#fff; border:1px solid var(--linha); border-left:3px solid ${isOutbound ? '#2563EB' : '#16A34A'}; border-radius:4px;">
           <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; margin-bottom:3px;">
             <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
               <span style="font-family:monospace; color:var(--texto-suave);">${escapeHTML(hora)}</span>
+              <span style="padding:1px 5px; border-radius:3px; font-weight:700; font-size:9px; ${dirStyle}">${dirLabel}</span>
               <span style="padding:2px 6px; border-radius:3px; font-weight:700; font-size:10px; background:${b.bg}; color:${b.fg}; border:1px solid ${b.bd};">${escapeHTML(b.label)}</span>
               ${contato ? `<b style="color:var(--azul-esc);">${escapeHTML(contato)}</b>` : ''}
             </div>

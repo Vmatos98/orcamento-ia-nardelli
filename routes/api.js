@@ -712,7 +712,7 @@ router.get('/chatbot/webhook-logs', (req, res) => {
   try {
     res.json({
       sucesso: true,
-      logs: metaWhatsappService.getWebhookLogs(50),
+      logs: metaWhatsappService.getWebhookLogs(80),
       ...dbService.getContatosTesteChatbot()
     });
   } catch (e) {

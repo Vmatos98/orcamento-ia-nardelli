@@ -62,6 +62,8 @@ router.post(
 
     if (hubChannel === 'instagram') {
       metaWhatsappService.recordWebhookLog({
+        direcao: 'inbound',
+        endpoint: 'POST /api/webhook/meta',
         origem,
         projectSlug,
         status: 'ignorado',
@@ -72,6 +74,8 @@ router.post(
 
     if (body?.object !== 'whatsapp_business_account') {
       metaWhatsappService.recordWebhookLog({
+        direcao: 'inbound',
+        endpoint: 'POST /api/webhook/meta',
         origem,
         projectSlug,
         status: 'ignorado',
@@ -106,6 +110,8 @@ router.post(
                 if (!dbService.isContatoPermitidoChatbot(clientePhone).permitido) {
                   console.log(`[Meta Filtro Teste] Echo ignorado para ${clientePhone} (fora da lista de contatos de teste).`);
                   metaWhatsappService.recordWebhookLog({
+                    direcao: 'inbound',
+                    endpoint: 'POST /api/webhook/meta',
                     origem,
                     projectSlug,
                     status: 'echo_bloqueado_teste',
@@ -120,6 +126,8 @@ router.post(
                 }
                 console.log(`[Meta Echo] Atendente humano respondeu para ${clientePhone} -> pausando IA.`);
                 metaWhatsappService.recordWebhookLog({
+                  direcao: 'inbound',
+                  endpoint: 'POST /api/webhook/meta',
                   origem,
                   projectSlug,
                   status: 'echo_humano',
@@ -154,6 +162,8 @@ router.post(
                   const errResumo = JSON.stringify(st.errors || st).slice(0, 200);
                   console.error(`[Meta Status] ❌ Falha no envio da mensagem ${st.id} para ${st.recipient_id}:`, JSON.stringify(st.errors || st));
                   metaWhatsappService.recordWebhookLog({
+                    direcao: 'inbound',
+                    endpoint: 'POST /api/webhook/meta',
                     origem,
                     projectSlug,
                     status: 'status_falha',
@@ -166,6 +176,8 @@ router.post(
                 } else {
                   console.log(`[Meta Status] Mensagem ${st.id}: ${st.status}`);
                   metaWhatsappService.recordWebhookLog({
+                    direcao: 'inbound',
+                    endpoint: 'POST /api/webhook/meta',
                     origem,
                     projectSlug,
                     status: 'status_entrega',
@@ -186,6 +198,8 @@ router.post(
                 if (isDuplicateMetaMessage(message.id)) {
                   console.log(`[Meta Deduplicação] Mensagem ${message.id} já processada recentemente — ignorando retry da Meta.`);
                   metaWhatsappService.recordWebhookLog({
+                    direcao: 'inbound',
+                    endpoint: 'POST /api/webhook/meta',
                     origem,
                     projectSlug,
                     status: 'ignorado_duplicado',
@@ -246,6 +260,8 @@ async function processarMensagemMetaRecebida({ message, contactName, phoneNumber
   if (!checagemTeste.permitido) {
     console.log(`[Meta Filtro Teste] Mensagem ignorada de ${contactName} (${from}) — fora da lista de contatos de teste.`);
     metaWhatsappService.recordWebhookLog({
+      direcao: 'inbound',
+      endpoint: 'POST /api/webhook/meta',
       origem,
       projectSlug,
       status: 'bloqueado_modo_teste',
@@ -262,6 +278,8 @@ async function processarMensagemMetaRecebida({ message, contactName, phoneNumber
 
   console.log(`[Meta WhatsApp] Mensagem recebida de ${contactName} (${from}) | tipo=${type} | id=${messageId}`);
   metaWhatsappService.recordWebhookLog({
+    direcao: 'inbound',
+    endpoint: 'POST /api/webhook/meta',
     origem,
     projectSlug,
     status: 'recebido_enfileirado',
@@ -387,6 +405,8 @@ async function processarMensagemMetaRecebida({ message, contactName, phoneNumber
   } catch (err) {
     console.error(`[Meta WhatsApp] Erro ao processar mídia/mensagem (${type}) de ${from}:`, err.message);
     metaWhatsappService.recordWebhookLog({
+      direcao: 'inbound',
+      endpoint: 'POST /api/webhook/meta',
       origem,
       projectSlug,
       status: 'erro_processamento',

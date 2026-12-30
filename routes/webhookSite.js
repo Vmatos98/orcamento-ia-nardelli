@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const dbService = require('../services/dbService');
 const aiService = require('../services/aiService');
+const metaWhatsappService = require('../services/metaWhatsappService');
 
 /**
  * WEBHOOK PARA RECEBER PEDIDOS DO SITE:
@@ -296,6 +297,19 @@ router.post('/', async (req, res) => {
       console.warn('Aviso: Não foi possível salvar conversa associada ao site:', errConv.message);
     }
 
+    metaWhatsappService.recordWebhookLog({
+      direcao: 'inbound',
+      origem: 'webhook_site',
+      endpoint: 'POST /api/webhook/site',
+      status: 'site_webhook_recebido',
+      from: telefone,
+      contactName: empresa ? `${empresa} (${nome})` : nome,
+      type: 'site_form',
+      texto: descricaoCompleta,
+      httpStatus: 201,
+      motivo: `Orçamento #${salvo.numero} criado a partir do formulário do site`
+    });
+
     return res.status(201).json({
       sucesso: true,
       mensagem: 'Solicitação de orçamento do site recebida com sucesso!',
@@ -311,6 +325,15 @@ router.post('/', async (req, res) => {
 
   } catch (error) {
     console.error('Erro no webhook do site:', error);
+    metaWhatsappService.recordWebhookLog({
+      direcao: 'inbound',
+      origem: 'webhook_site',
+      endpoint: 'POST /api/webhook/site',
+      status: 'erro_processamento',
+      type: 'site_form',
+      httpStatus: 500,
+      motivo: error.message
+    });
     return res.status(500).json({
       sucesso: false,
       erro: 'Falha ao processar solicitação de orçamento do site.',

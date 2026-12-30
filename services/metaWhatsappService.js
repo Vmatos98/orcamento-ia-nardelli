@@ -15,7 +15,9 @@ class MetaWhatsAppService {
     const item = {
       id: 'wlog_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
       timestamp: new Date().toISOString(),
+      direcao: entry.direcao === 'outbound' ? 'outbound' : 'inbound',
       origem: entry.origem || 'desconhecido',
+      endpoint: entry.endpoint || '',
       status: entry.status || 'recebido',
       motivo: entry.motivo || '',
       from: entry.from || '',
@@ -25,16 +27,16 @@ class MetaWhatsAppService {
       type: entry.type || '',
       texto: rawText.length > 200 ? rawText.slice(0, 200) + '…' : rawText,
       projectSlug: entry.projectSlug || '',
-      httpStatus: entry.httpStatus || null
+      httpStatus: entry.httpStatus !== undefined ? entry.httpStatus : null
     };
     this.webhookLogs.unshift(item);
-    if (this.webhookLogs.length > 60) {
-      this.webhookLogs.length = 60;
+    if (this.webhookLogs.length > 100) {
+      this.webhookLogs.length = 100;
     }
     return item;
   }
 
-  getWebhookLogs(limit = 50) {
+  getWebhookLogs(limit = 80) {
     return this.webhookLogs.slice(0, limit);
   }
 
@@ -122,7 +124,9 @@ class MetaWhatsAppService {
     if (!check.permitido) {
       console.log(`[Meta Filtro Teste] Envio bloqueado para ${cleanPhone} — Modo Teste ativo e número fora da lista cadastrada na tela.`);
       this.recordWebhookLog({
+        direcao: 'outbound',
         origem: 'envio_outbound',
+        endpoint: 'bloqueio_local',
         status: 'bloqueado_modo_teste',
         from: cleanPhone,
         motivo: 'Envio bloqueado pelo Modo Teste (fora da lista cadastrada)'
@@ -257,12 +261,34 @@ class MetaWhatsAppService {
       });
       const data = await resp.json().catch(() => ({}));
       if (!resp.ok || data.success === false) {
+        const errMsg = data.error || `Erro HTTP ${resp.status} no Hub Automatas`;
+        this.recordWebhookLog({
+          direcao: 'outbound',
+          origem: 'envio_hub',
+          endpoint: 'GET /api/hub/v1/phone/test',
+          status: 'envio_erro',
+          phoneNumberId: overridePhoneId || '',
+          type: 'phone_test',
+          httpStatus: resp.status,
+          motivo: errMsg
+        });
         return {
           sucesso: false,
-          erro: data.error || `Erro HTTP ${resp.status} no Hub Automatas`,
+          erro: errMsg,
           codigoErro: data.code || null
         };
       }
+      this.recordWebhookLog({
+        direcao: 'outbound',
+        origem: 'envio_hub',
+        endpoint: 'GET /api/hub/v1/phone/test',
+        status: 'enviado_sucesso',
+        phoneNumberId: data.id || overridePhoneId || '',
+        type: 'phone_test',
+        texto: data.displayPhoneNumber || data.verifiedName || '',
+        httpStatus: resp.status,
+        motivo: `Teste de conexão OK (${data.status || 'CONNECTED'})`
+      });
       return {
         sucesso: true,
         id: data.id || overridePhoneId || '',
@@ -272,6 +298,16 @@ class MetaWhatsAppService {
         status: data.status || 'CONNECTED'
       };
     } catch (err) {
+      this.recordWebhookLog({
+        direcao: 'outbound',
+        origem: 'envio_hub',
+        endpoint: 'GET /api/hub/v1/phone/test',
+        status: 'envio_erro',
+        phoneNumberId: overridePhoneId || '',
+        type: 'phone_test',
+        httpStatus: 0,
+        motivo: err.message
+      });
       return { sucesso: false, erro: `Falha ao testar via Automatas Hub: ${err.message}` };
     }
   }
@@ -426,10 +462,26 @@ class MetaWhatsAppService {
 
     if (mode === 'subscribe' && token === verifyToken) {
       console.log('[Meta Webhook GET] ✅ Webhook validado com sucesso pela Meta!');
+      this.recordWebhookLog({
+        direcao: 'inbound',
+        origem: 'meta_verificacao',
+        endpoint: 'GET /api/webhook/meta',
+        status: 'verificacao_ok',
+        httpStatus: 200,
+        motivo: 'Webhook validado com sucesso (hub.challenge)'
+      });
       return res.status(200).type('text/plain').send(challenge || '');
     }
 
     console.warn('[Meta Webhook GET] ❌ Falha na validação do verify_token.');
+    this.recordWebhookLog({
+      direcao: 'inbound',
+      origem: 'meta_verificacao',
+      endpoint: 'GET /api/webhook/meta',
+      status: 'verificacao_falha',
+      httpStatus: 403,
+      motivo: 'verify_token divergente'
+    });
     return res.status(403).send('Forbidden');
   }
 
@@ -453,24 +505,70 @@ class MetaWhatsAppService {
       let lastData = null;
 
       for (let idx = 0; idx < partes.length; idx++) {
-        const resp = await fetch(`${hub.hubUrl}/api/hub/v1/messages/send`, {
-          method: 'POST',
-          headers: this.buildHubHeaders(hub, { headers: { 'Content-Type': 'application/json' } }),
-          body: JSON.stringify({
-            to: cleanPhone,
-            text: partes[idx],
-            replyToMessageId: idx === 0 ? replyToMessageId : undefined,
-            phoneNumberId: overridePhoneId || undefined
-          }),
-          signal: AbortSignal.timeout(20000)
-        });
-        const data = await resp.json().catch(() => ({}));
-        if (!resp.ok || data.success === false) {
-          throw new Error(data.error || `Erro HTTP ${resp.status} ao enviar via Automatas Hub`);
+        let resp = null;
+        try {
+          resp = await fetch(`${hub.hubUrl}/api/hub/v1/messages/send`, {
+            method: 'POST',
+            headers: this.buildHubHeaders(hub, { headers: { 'Content-Type': 'application/json' } }),
+            body: JSON.stringify({
+              to: cleanPhone,
+              text: partes[idx],
+              replyToMessageId: idx === 0 ? replyToMessageId : undefined,
+              phoneNumberId: overridePhoneId || undefined
+            }),
+            signal: AbortSignal.timeout(20000)
+          });
+          const data = await resp.json().catch(() => ({}));
+          if (!resp.ok || data.success === false) {
+            const errMsg = data.error || `Erro HTTP ${resp.status} ao enviar via Automatas Hub`;
+            this.recordWebhookLog({
+              direcao: 'outbound',
+              origem: 'envio_hub',
+              endpoint: 'POST /api/hub/v1/messages/send',
+              status: 'envio_erro',
+              from: cleanPhone,
+              phoneNumberId: overridePhoneId || '',
+              type: 'text',
+              texto: partes[idx],
+              httpStatus: resp.status,
+              motivo: errMsg
+            });
+            throw new Error(errMsg);
+          }
+          lastData = data;
+          messageIds.push(data.messageId || `hub_${Date.now()}_${idx}`);
+        } catch (err) {
+          if (!resp) {
+            this.recordWebhookLog({
+              direcao: 'outbound',
+              origem: 'envio_hub',
+              endpoint: 'POST /api/hub/v1/messages/send',
+              status: 'envio_erro',
+              from: cleanPhone,
+              phoneNumberId: overridePhoneId || '',
+              type: 'text',
+              texto: partes[idx],
+              httpStatus: 0,
+              motivo: err.message
+            });
+          }
+          throw err;
         }
-        lastData = data;
-        messageIds.push(data.messageId || `hub_${Date.now()}_${idx}`);
       }
+
+      this.recordWebhookLog({
+        direcao: 'outbound',
+        origem: 'envio_hub',
+        endpoint: 'POST /api/hub/v1/messages/send',
+        status: lastData?.simulated ? 'enviado_simulado' : 'enviado_sucesso',
+        from: cleanPhone,
+        phoneNumberId: overridePhoneId || '',
+        messageId: messageIds[0],
+        type: 'text',
+        texto: text,
+        httpStatus: 200,
+        motivo: lastData?.simulated ? 'Envio simulado pelo Hub' : 'Mensagem de texto enviada via Automatas Hub'
+      });
 
       return {
         sucesso: true,
@@ -490,6 +588,17 @@ class MetaWhatsAppService {
       console.warn(
         `[Meta WhatsApp] META_ACCESS_TOKEN ou META_PHONE_NUMBER_ID não configurados. Modo simulação para ${cleanPhone}: "${String(text).slice(0, 120)}..."`
       );
+      this.recordWebhookLog({
+        direcao: 'outbound',
+        origem: 'envio_simulado',
+        endpoint: 'simulacao_local',
+        status: 'enviado_simulado',
+        from: cleanPhone,
+        phoneNumberId,
+        type: 'text',
+        texto: text,
+        motivo: 'Sem credenciais Hub/Meta ativas — envio simulado localmente'
+      });
       return {
         sucesso: true,
         simulado: true,
@@ -518,26 +627,71 @@ class MetaWhatsAppService {
         payload.context = { message_id: replyToMessageId };
       }
 
-      const response = await fetch(url, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${accessToken}`,
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify(payload),
-        signal: AbortSignal.timeout(20000)
-      });
+      let response = null;
+      try {
+        response = await fetch(url, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify(payload),
+          signal: AbortSignal.timeout(20000)
+        });
 
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) {
-        const msgErro = data?.error?.message || `Erro HTTP ${response.status} na Meta Graph API`;
-        console.error('[Meta WhatsApp] ❌ Erro ao enviar mensagem:', data);
-        throw new Error(msgErro);
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          const msgErro = data?.error?.message || `Erro HTTP ${response.status} na Meta Graph API`;
+          console.error('[Meta WhatsApp] ❌ Erro ao enviar mensagem:', data);
+          this.recordWebhookLog({
+            direcao: 'outbound',
+            origem: 'envio_meta',
+            endpoint: `POST graph.facebook.com/${apiVersion}/${phoneNumberId}/messages`,
+            status: 'envio_erro',
+            from: cleanPhone,
+            phoneNumberId,
+            type: 'text',
+            texto: partes[idx],
+            httpStatus: response.status,
+            motivo: msgErro
+          });
+          throw new Error(msgErro);
+        }
+
+        lastData = data;
+        messageIds.push(data?.messages?.[0]?.id || `meta_${Date.now()}_${idx}`);
+      } catch (err) {
+        if (!response) {
+          this.recordWebhookLog({
+            direcao: 'outbound',
+            origem: 'envio_meta',
+            endpoint: `POST graph.facebook.com/${apiVersion}/${phoneNumberId}/messages`,
+            status: 'envio_erro',
+            from: cleanPhone,
+            phoneNumberId,
+            type: 'text',
+            texto: partes[idx],
+            httpStatus: 0,
+            motivo: err.message
+          });
+        }
+        throw err;
       }
-
-      lastData = data;
-      messageIds.push(data?.messages?.[0]?.id || `meta_${Date.now()}_${idx}`);
     }
+
+    this.recordWebhookLog({
+      direcao: 'outbound',
+      origem: 'envio_meta',
+      endpoint: `POST graph.facebook.com/${apiVersion}/${phoneNumberId}/messages`,
+      status: 'enviado_sucesso',
+      from: cleanPhone,
+      phoneNumberId,
+      messageId: messageIds[0],
+      type: 'text',
+      texto: text,
+      httpStatus: 200,
+      motivo: 'Mensagem de texto enviada via Meta Graph API'
+    });
 
     return {
       sucesso: true,
@@ -563,28 +717,74 @@ class MetaWhatsAppService {
 
     const hub = this.getHubConfig();
     if (hub.enabled && !overrideToken) {
-      const resp = await fetch(`${hub.hubUrl}/api/hub/v1/messages/template`, {
-        method: 'POST',
-        headers: this.buildHubHeaders(hub, { headers: { 'Content-Type': 'application/json' } }),
-        body: JSON.stringify({
-          to: cleanPhone,
-          templateName,
-          languageCode,
-          components,
-          phoneNumberId: overridePhoneId || undefined
-        }),
-        signal: AbortSignal.timeout(20000)
-      });
-      const data = await resp.json().catch(() => ({}));
-      if (!resp.ok || data.success === false) {
-        throw new Error(data.error || `Erro HTTP ${resp.status} ao enviar template via Automatas Hub`);
+      let resp = null;
+      try {
+        resp = await fetch(`${hub.hubUrl}/api/hub/v1/messages/template`, {
+          method: 'POST',
+          headers: this.buildHubHeaders(hub, { headers: { 'Content-Type': 'application/json' } }),
+          body: JSON.stringify({
+            to: cleanPhone,
+            templateName,
+            languageCode,
+            components,
+            phoneNumberId: overridePhoneId || undefined
+          }),
+          signal: AbortSignal.timeout(20000)
+        });
+        const data = await resp.json().catch(() => ({}));
+        if (!resp.ok || data.success === false) {
+          const errMsg = data.error || `Erro HTTP ${resp.status} ao enviar template via Automatas Hub`;
+          this.recordWebhookLog({
+            direcao: 'outbound',
+            origem: 'envio_hub',
+            endpoint: 'POST /api/hub/v1/messages/template',
+            status: 'envio_erro',
+            from: cleanPhone,
+            phoneNumberId: overridePhoneId || '',
+            type: 'template',
+            texto: templateName,
+            httpStatus: resp.status,
+            motivo: errMsg
+          });
+          throw new Error(errMsg);
+        }
+        const messageId = data.data?.messages?.[0]?.id || `hub_tpl_${Date.now()}`;
+        this.recordWebhookLog({
+          direcao: 'outbound',
+          origem: 'envio_hub',
+          endpoint: 'POST /api/hub/v1/messages/template',
+          status: data.simulated ? 'enviado_simulado' : 'enviado_sucesso',
+          from: cleanPhone,
+          phoneNumberId: overridePhoneId || '',
+          messageId,
+          type: 'template',
+          texto: templateName,
+          httpStatus: resp.status,
+          motivo: data.simulated ? 'Template simulado pelo Hub' : 'Template enviado via Automatas Hub'
+        });
+        return {
+          sucesso: true,
+          simulado: Boolean(data.simulated),
+          messageId,
+          data
+        };
+      } catch (err) {
+        if (!resp) {
+          this.recordWebhookLog({
+            direcao: 'outbound',
+            origem: 'envio_hub',
+            endpoint: 'POST /api/hub/v1/messages/template',
+            status: 'envio_erro',
+            from: cleanPhone,
+            phoneNumberId: overridePhoneId || '',
+            type: 'template',
+            texto: templateName,
+            httpStatus: 0,
+            motivo: err.message
+          });
+        }
+        throw err;
       }
-      return {
-        sucesso: true,
-        simulado: Boolean(data.simulated),
-        messageId: data.data?.messages?.[0]?.id || `hub_tpl_${Date.now()}`,
-        data
-      };
     }
 
     const meta = this.getMetaConfig();
@@ -592,39 +792,96 @@ class MetaWhatsAppService {
     const phoneNumberId = (overridePhoneId || meta.phoneNumberId || '').trim();
     const accessToken = this.resolveAccountToken(phoneNumberId, overrideToken);
     if (!accessToken || !phoneNumberId) {
+      this.recordWebhookLog({
+        direcao: 'outbound',
+        origem: 'envio_simulado',
+        endpoint: 'simulacao_local',
+        status: 'enviado_simulado',
+        from: cleanPhone,
+        phoneNumberId,
+        type: 'template',
+        texto: templateName,
+        motivo: 'Sem credenciais Hub/Meta ativas — template simulado localmente'
+      });
       return { sucesso: true, simulado: true, messageId: `sim_tpl_${Date.now()}` };
     }
 
     const url = `https://graph.facebook.com/${apiVersion}/${phoneNumberId}/messages`;
-    const response = await fetch(url, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${accessToken}`,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({
-        messaging_product: 'whatsapp',
-        to: cleanPhone,
-        type: 'template',
-        template: {
-          name: templateName,
-          language: { code: languageCode },
-          components
-        }
-      }),
-      signal: AbortSignal.timeout(20000)
-    });
+    let response = null;
+    try {
+      response = await fetch(url, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          messaging_product: 'whatsapp',
+          to: cleanPhone,
+          type: 'template',
+          template: {
+            name: templateName,
+            language: { code: languageCode },
+            components
+          }
+        }),
+        signal: AbortSignal.timeout(20000)
+      });
 
-    const data = await response.json().catch(() => ({}));
-    if (!response.ok) {
-      throw new Error(data?.error?.message || `Erro HTTP ${response.status} ao enviar template Meta`);
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        const errMsg = data?.error?.message || `Erro HTTP ${response.status} ao enviar template Meta`;
+        this.recordWebhookLog({
+          direcao: 'outbound',
+          origem: 'envio_meta',
+          endpoint: `POST graph.facebook.com/${apiVersion}/${phoneNumberId}/messages`,
+          status: 'envio_erro',
+          from: cleanPhone,
+          phoneNumberId,
+          type: 'template',
+          texto: templateName,
+          httpStatus: response.status,
+          motivo: errMsg
+        });
+        throw new Error(errMsg);
+      }
+      const messageId = data?.messages?.[0]?.id || `meta_tpl_${Date.now()}`;
+      this.recordWebhookLog({
+        direcao: 'outbound',
+        origem: 'envio_meta',
+        endpoint: `POST graph.facebook.com/${apiVersion}/${phoneNumberId}/messages`,
+        status: 'enviado_sucesso',
+        from: cleanPhone,
+        phoneNumberId,
+        messageId,
+        type: 'template',
+        texto: templateName,
+        httpStatus: response.status,
+        motivo: 'Template enviado via Meta Graph API'
+      });
+      return {
+        sucesso: true,
+        simulado: false,
+        messageId,
+        data
+      };
+    } catch (err) {
+      if (!response) {
+        this.recordWebhookLog({
+          direcao: 'outbound',
+          origem: 'envio_meta',
+          endpoint: `POST graph.facebook.com/${apiVersion}/${phoneNumberId}/messages`,
+          status: 'envio_erro',
+          from: cleanPhone,
+          phoneNumberId,
+          type: 'template',
+          texto: templateName,
+          httpStatus: 0,
+          motivo: err.message
+        });
+      }
+      throw err;
     }
-    return {
-      sucesso: true,
-      simulado: false,
-      messageId: data?.messages?.[0]?.id || `meta_tpl_${Date.now()}`,
-      data
-    };
   }
 
   /**
@@ -659,30 +916,72 @@ class MetaWhatsAppService {
 
     this.validateDirectMediaSize(mediaBase64);
 
-    const resp = await fetch(`${hub.hubUrl}/api/hub/v1/media/upload`, {
-      method: 'POST',
-      headers: this.buildHubHeaders(hub, { headers: { 'Content-Type': 'application/json' } }),
-      body: JSON.stringify({
-        mediaBase64: String(mediaBase64),
-        mimeType: mimeType || undefined,
-        filename: filename || undefined,
-        phoneNumberId: phoneNumberId || undefined
-      }),
-      signal: AbortSignal.timeout(45000)
-    });
-    const data = await resp.json().catch(() => ({}));
-    if (!resp.ok || data.success === false) {
-      const err = new Error(data.error || `Erro HTTP ${resp.status} ao enviar mídia para o Automatas Hub`);
-      err.statusCode = resp.status;
+    let resp = null;
+    try {
+      resp = await fetch(`${hub.hubUrl}/api/hub/v1/media/upload`, {
+        method: 'POST',
+        headers: this.buildHubHeaders(hub, { headers: { 'Content-Type': 'application/json' } }),
+        body: JSON.stringify({
+          mediaBase64: String(mediaBase64),
+          mimeType: mimeType || undefined,
+          filename: filename || undefined,
+          phoneNumberId: phoneNumberId || undefined
+        }),
+        signal: AbortSignal.timeout(45000)
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok || data.success === false) {
+        const errMsg = data.error || `Erro HTTP ${resp.status} ao enviar mídia para o Automatas Hub`;
+        this.recordWebhookLog({
+          direcao: 'outbound',
+          origem: 'envio_hub',
+          endpoint: 'POST /api/hub/v1/media/upload',
+          status: 'envio_erro',
+          phoneNumberId: phoneNumberId || '',
+          type: 'upload_media',
+          texto: filename || mimeType || '[base64]',
+          httpStatus: resp.status,
+          motivo: errMsg
+        });
+        const err = new Error(errMsg);
+        err.statusCode = resp.status;
+        throw err;
+      }
+      this.recordWebhookLog({
+        direcao: 'outbound',
+        origem: 'envio_hub',
+        endpoint: 'POST /api/hub/v1/media/upload',
+        status: 'enviado_sucesso',
+        phoneNumberId: phoneNumberId || '',
+        messageId: data.mediaId || '',
+        type: 'upload_media',
+        texto: filename || mimeType || '[base64]',
+        httpStatus: resp.status,
+        motivo: 'Upload de mídia concluído no Automatas Hub'
+      });
+      return {
+        sucesso: true,
+        mediaId: data.mediaId,
+        sizeBytes: data.sizeBytes,
+        maxBytes: data.maxBytes || 5242880,
+        data
+      };
+    } catch (err) {
+      if (!resp) {
+        this.recordWebhookLog({
+          direcao: 'outbound',
+          origem: 'envio_hub',
+          endpoint: 'POST /api/hub/v1/media/upload',
+          status: 'envio_erro',
+          phoneNumberId: phoneNumberId || '',
+          type: 'upload_media',
+          texto: filename || mimeType || '[base64]',
+          httpStatus: 0,
+          motivo: err.message
+        });
+      }
       throw err;
     }
-    return {
-      sucesso: true,
-      mediaId: data.mediaId,
-      sizeBytes: data.sizeBytes,
-      maxBytes: data.maxBytes || 5242880,
-      data
-    };
   }
 
   /**
@@ -722,35 +1021,81 @@ class MetaWhatsAppService {
       this.validateDirectMediaSize(mediaBase64);
     }
 
-    const resp = await fetch(`${hub.hubUrl}/api/hub/v1/messages/media`, {
-      method: 'POST',
-      headers: this.buildHubHeaders(hub, { headers: { 'Content-Type': 'application/json' } }),
-      body: JSON.stringify({
-        to: cleanPhone,
+    let resp = null;
+    try {
+      resp = await fetch(`${hub.hubUrl}/api/hub/v1/messages/media`, {
+        method: 'POST',
+        headers: this.buildHubHeaders(hub, { headers: { 'Content-Type': 'application/json' } }),
+        body: JSON.stringify({
+          to: cleanPhone,
+          type: String(type).trim(),
+          mediaUrl: mediaUrl || undefined,
+          mediaId: mediaId || undefined,
+          mediaBase64: mediaBase64 || undefined,
+          mimeType: mimeType || undefined,
+          filename: filename || undefined,
+          caption: caption || undefined,
+          replyToMessageId: replyToMessageId || undefined,
+          phoneNumberId: overridePhoneId || undefined
+        }),
+        signal: AbortSignal.timeout(45000)
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok || data.success === false) {
+        const errMsg = data.error || `Erro HTTP ${resp.status} ao enviar mídia via Automatas Hub`;
+        this.recordWebhookLog({
+          direcao: 'outbound',
+          origem: 'envio_hub',
+          endpoint: 'POST /api/hub/v1/messages/media',
+          status: 'envio_erro',
+          from: cleanPhone,
+          phoneNumberId: overridePhoneId || '',
+          type: String(type).trim(),
+          texto: caption || filename || mediaUrl || '[mídia]',
+          httpStatus: resp.status,
+          motivo: errMsg
+        });
+        const err = new Error(errMsg);
+        err.statusCode = resp.status;
+        throw err;
+      }
+      const messageId = data.messageId || data.data?.messages?.[0]?.id || `hub_media_${Date.now()}`;
+      this.recordWebhookLog({
+        direcao: 'outbound',
+        origem: 'envio_hub',
+        endpoint: 'POST /api/hub/v1/messages/media',
+        status: data.simulated ? 'enviado_simulado' : 'enviado_sucesso',
+        from: cleanPhone,
+        phoneNumberId: overridePhoneId || '',
+        messageId,
         type: String(type).trim(),
-        mediaUrl: mediaUrl || undefined,
-        mediaId: mediaId || undefined,
-        mediaBase64: mediaBase64 || undefined,
-        mimeType: mimeType || undefined,
-        filename: filename || undefined,
-        caption: caption || undefined,
-        replyToMessageId: replyToMessageId || undefined,
-        phoneNumberId: overridePhoneId || undefined
-      }),
-      signal: AbortSignal.timeout(45000)
-    });
-    const data = await resp.json().catch(() => ({}));
-    if (!resp.ok || data.success === false) {
-      const err = new Error(data.error || `Erro HTTP ${resp.status} ao enviar mídia via Automatas Hub`);
-      err.statusCode = resp.status;
+        texto: caption || filename || mediaUrl || '[mídia]',
+        httpStatus: resp.status,
+        motivo: data.simulated ? 'Mídia simulada pelo Hub' : 'Mídia enviada via Automatas Hub'
+      });
+      return {
+        sucesso: true,
+        simulado: Boolean(data.simulated),
+        messageId,
+        data
+      };
+    } catch (err) {
+      if (!resp) {
+        this.recordWebhookLog({
+          direcao: 'outbound',
+          origem: 'envio_hub',
+          endpoint: 'POST /api/hub/v1/messages/media',
+          status: 'envio_erro',
+          from: cleanPhone,
+          phoneNumberId: overridePhoneId || '',
+          type: String(type).trim(),
+          texto: caption || filename || mediaUrl || '[mídia]',
+          httpStatus: 0,
+          motivo: err.message
+        });
+      }
       throw err;
     }
-    return {
-      sucesso: true,
-      simulado: Boolean(data.simulated),
-      messageId: data.messageId || data.data?.messages?.[0]?.id || `hub_media_${Date.now()}`,
-      data
-    };
   }
 
   /**
@@ -761,7 +1106,7 @@ class MetaWhatsAppService {
     const hub = this.getHubConfig();
     if (hub.enabled) {
       try {
-        await fetch(`${hub.hubUrl}/api/hub/v1/messages/read`, {
+        const resp = await fetch(`${hub.hubUrl}/api/hub/v1/messages/read`, {
           method: 'POST',
           headers: this.buildHubHeaders(hub, { headers: { 'Content-Type': 'application/json' } }),
           body: JSON.stringify({
@@ -770,7 +1115,30 @@ class MetaWhatsAppService {
           }),
           signal: AbortSignal.timeout(10000)
         });
-      } catch { }
+        this.recordWebhookLog({
+          direcao: 'outbound',
+          origem: 'envio_hub',
+          endpoint: 'POST /api/hub/v1/messages/read',
+          status: resp.ok ? 'enviado_sucesso' : 'envio_erro',
+          phoneNumberId: overridePhoneId || '',
+          messageId,
+          type: 'read_receipt',
+          httpStatus: resp.status,
+          motivo: resp.ok ? 'Confirmação de leitura enviada via Hub' : `Falha HTTP ${resp.status} ao marcar como lida`
+        });
+      } catch (err) {
+        this.recordWebhookLog({
+          direcao: 'outbound',
+          origem: 'envio_hub',
+          endpoint: 'POST /api/hub/v1/messages/read',
+          status: 'envio_erro',
+          phoneNumberId: overridePhoneId || '',
+          messageId,
+          type: 'read_receipt',
+          httpStatus: 0,
+          motivo: err.message
+        });
+      }
       return;
     }
 
@@ -781,7 +1149,7 @@ class MetaWhatsAppService {
     if (!accessToken || !phoneNumberId || !messageId) return;
 
     try {
-      await fetch(`https://graph.facebook.com/${meta.apiVersion}/${phoneNumberId}/messages`, {
+      const resp = await fetch(`https://graph.facebook.com/${meta.apiVersion}/${phoneNumberId}/messages`, {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${accessToken}`,
@@ -794,8 +1162,30 @@ class MetaWhatsAppService {
         }),
         signal: AbortSignal.timeout(10000)
       });
+      this.recordWebhookLog({
+        direcao: 'outbound',
+        origem: 'envio_meta',
+        endpoint: `POST graph.facebook.com/${meta.apiVersion}/${phoneNumberId}/messages (read)`,
+        status: resp.ok ? 'enviado_sucesso' : 'envio_erro',
+        phoneNumberId,
+        messageId,
+        type: 'read_receipt',
+        httpStatus: resp.status,
+        motivo: resp.ok ? 'Confirmação de leitura enviada à Meta' : `Falha HTTP ${resp.status} ao marcar como lida`
+      });
     } catch (err) {
       console.warn('[Meta WhatsApp] Aviso ao marcar mensagem como lida:', err.message);
+      this.recordWebhookLog({
+        direcao: 'outbound',
+        origem: 'envio_meta',
+        endpoint: `POST graph.facebook.com/${meta.apiVersion}/${phoneNumberId}/messages (read)`,
+        status: 'envio_erro',
+        phoneNumberId,
+        messageId,
+        type: 'read_receipt',
+        httpStatus: 0,
+        motivo: err.message
+      });
     }
   }
 
@@ -812,21 +1202,62 @@ class MetaWhatsAppService {
     const hub = this.getHubConfig();
     if (hub.enabled && !overrideToken) {
       const q = phoneNumberId ? `?phoneNumberId=${encodeURIComponent(phoneNumberId)}` : '';
-      const resp = await fetch(`${hub.hubUrl}/api/hub/v1/media/${encodeURIComponent(mediaId)}${q}`, {
-        headers: this.buildHubHeaders(hub),
-        signal: AbortSignal.timeout(45000)
-      });
-      if (!resp.ok) {
-        const errData = await resp.json().catch(() => ({}));
-        throw new Error(errData.error || `Falha ao baixar mídia ${mediaId} via Hub (HTTP ${resp.status})`);
+      let resp = null;
+      try {
+        resp = await fetch(`${hub.hubUrl}/api/hub/v1/media/${encodeURIComponent(mediaId)}${q}`, {
+          headers: this.buildHubHeaders(hub),
+          signal: AbortSignal.timeout(45000)
+        });
+        if (!resp.ok) {
+          const errData = await resp.json().catch(() => ({}));
+          const errMsg = errData.error || `Falha ao baixar mídia ${mediaId} via Hub (HTTP ${resp.status})`;
+          this.recordWebhookLog({
+            direcao: 'outbound',
+            origem: 'envio_hub',
+            endpoint: 'GET /api/hub/v1/media/:mediaId',
+            status: 'envio_erro',
+            phoneNumberId: phoneNumberId || '',
+            messageId: mediaId,
+            type: 'download_media',
+            httpStatus: resp.status,
+            motivo: errMsg
+          });
+          throw new Error(errMsg);
+        }
+        const buffer = Buffer.from(await resp.arrayBuffer());
+        this.recordWebhookLog({
+          direcao: 'outbound',
+          origem: 'envio_hub',
+          endpoint: 'GET /api/hub/v1/media/:mediaId',
+          status: 'enviado_sucesso',
+          phoneNumberId: phoneNumberId || '',
+          messageId: mediaId,
+          type: 'download_media',
+          httpStatus: resp.status,
+          motivo: `Mídia baixada via Hub (${buffer.length} bytes)`
+        });
+        return {
+          buffer,
+          mimeType: resp.headers.get('content-type') || 'application/octet-stream',
+          fileSize: buffer.length,
+          sha256: resp.headers.get('x-media-sha256') || null
+        };
+      } catch (err) {
+        if (!resp) {
+          this.recordWebhookLog({
+            direcao: 'outbound',
+            origem: 'envio_hub',
+            endpoint: 'GET /api/hub/v1/media/:mediaId',
+            status: 'envio_erro',
+            phoneNumberId: phoneNumberId || '',
+            messageId: mediaId,
+            type: 'download_media',
+            httpStatus: 0,
+            motivo: err.message
+          });
+        }
+        throw err;
       }
-      const buffer = Buffer.from(await resp.arrayBuffer());
-      return {
-        buffer,
-        mimeType: resp.headers.get('content-type') || 'application/octet-stream',
-        fileSize: buffer.length,
-        sha256: resp.headers.get('x-media-sha256') || null
-      };
     }
 
     const meta = this.getMetaConfig();
@@ -845,7 +1276,19 @@ class MetaWhatsAppService {
 
     const metaJson = await metaResp.json().catch(() => ({}));
     if (!metaResp.ok || !metaJson.url) {
-      throw new Error(metaJson?.error?.message || `Falha ao obter URL da mídia ${mediaId}`);
+      const errMsg = metaJson?.error?.message || `Falha ao obter URL da mídia ${mediaId}`;
+      this.recordWebhookLog({
+        direcao: 'outbound',
+        origem: 'envio_meta',
+        endpoint: `GET graph.facebook.com/${meta.apiVersion}/${mediaId}`,
+        status: 'envio_erro',
+        phoneNumberId: phoneNumberId || '',
+        messageId: mediaId,
+        type: 'download_media',
+        httpStatus: metaResp.status,
+        motivo: errMsg
+      });
+      throw new Error(errMsg);
     }
 
     // Etapa 2: Baixar binário da URL assinada da Meta
@@ -856,11 +1299,35 @@ class MetaWhatsAppService {
     });
 
     if (!binResp.ok) {
-      throw new Error(`Falha ao baixar binário da mídia ${mediaId} (HTTP ${binResp.status})`);
+      const errMsg = `Falha ao baixar binário da mídia ${mediaId} (HTTP ${binResp.status})`;
+      this.recordWebhookLog({
+        direcao: 'outbound',
+        origem: 'envio_meta',
+        endpoint: `GET graph.facebook.com/${meta.apiVersion}/${mediaId}`,
+        status: 'envio_erro',
+        phoneNumberId: phoneNumberId || '',
+        messageId: mediaId,
+        type: 'download_media',
+        httpStatus: binResp.status,
+        motivo: errMsg
+      });
+      throw new Error(errMsg);
     }
 
     const arrayBuffer = await binResp.arrayBuffer();
     const buffer = Buffer.from(arrayBuffer);
+
+    this.recordWebhookLog({
+      direcao: 'outbound',
+      origem: 'envio_meta',
+      endpoint: `GET graph.facebook.com/${meta.apiVersion}/${mediaId}`,
+      status: 'enviado_sucesso',
+      phoneNumberId: phoneNumberId || '',
+      messageId: mediaId,
+      type: 'download_media',
+      httpStatus: binResp.status,
+      motivo: `Mídia baixada da Meta (${buffer.length} bytes)`
+    });
 
     return {
       buffer,
@@ -942,6 +1409,16 @@ class MetaWhatsAppService {
       // Caso 1: API Key informada e inválida, mas JWT é válido -> alerta explícito sem mascarar erro
       if (hub.hasApiKey && apiRes && !apiRes.ok && hub.hasLoginJwt && jwtRes && jwtRes.ok) {
         const projName = jwtRes.data?.project?.name || 'o projeto';
+        const hubError = `API Key (aut_live_...) inválida ou revogada no Automatas Hub (${apiRes.data?.error || 'HTTP ' + apiRes.status}). O Token JWT é válido para "${projName}", mas atualize ou limpe a API Key incorreta.`;
+        this.recordWebhookLog({
+          direcao: 'outbound',
+          origem: 'envio_hub',
+          endpoint: 'GET /api/hub/v1/me',
+          status: 'envio_erro',
+          type: 'hub_auth',
+          httpStatus: apiRes.status || 401,
+          motivo: hubError
+        });
         return {
           ...localState,
           mode: 'hub',
@@ -954,7 +1431,7 @@ class MetaWhatsAppService {
           hasHubApiKey: hub.hasApiKey,
           hubWebhookUrl: hub.webhookUrl,
           hasHubWebhookSecret: Boolean(hub.webhookSecret),
-          hubError: `API Key (aut_live_...) inválida ou revogada no Automatas Hub (${apiRes.data?.error || 'HTTP ' + apiRes.status}). O Token JWT é válido para "${projName}", mas atualize ou limpe a API Key incorreta.`
+          hubError
         };
       }
 
@@ -968,6 +1445,16 @@ class MetaWhatsAppService {
         if (hub.hasLoginJwt && jwtRes && !jwtRes.ok) {
           erros.push(`Token JWT: ${jwtRes.data?.error || `HTTP ${jwtRes.status}`}`);
         }
+        const hubError = erros.length > 0 ? erros.join(' | ') : 'Falha ao validar credenciais no Hub Automatas';
+        this.recordWebhookLog({
+          direcao: 'outbound',
+          origem: 'envio_hub',
+          endpoint: 'GET /api/hub/v1/me',
+          status: 'envio_erro',
+          type: 'hub_auth',
+          httpStatus: apiRes?.status || jwtRes?.status || 0,
+          motivo: hubError
+        });
         return {
           ...localState,
           mode: 'hub',
@@ -980,7 +1467,7 @@ class MetaWhatsAppService {
           hasHubApiKey: hub.hasApiKey,
           hubWebhookUrl: hub.webhookUrl,
           hasHubWebhookSecret: Boolean(hub.webhookSecret),
-          hubError: erros.length > 0 ? erros.join(' | ') : 'Falha ao validar credenciais no Hub Automatas'
+          hubError
         };
       }
 
@@ -1069,6 +1556,16 @@ class MetaWhatsAppService {
         accounts
       };
     } catch (err) {
+      const hubError = `Não foi possível conectar ao Automatas Hub: ${err.message}`;
+      this.recordWebhookLog({
+        direcao: 'outbound',
+        origem: 'envio_hub',
+        endpoint: 'GET /api/hub/v1/me',
+        status: 'envio_erro',
+        type: 'hub_auth',
+        httpStatus: 0,
+        motivo: hubError
+      });
       return {
         ...localState,
         mode: 'hub',
@@ -1081,7 +1578,7 @@ class MetaWhatsAppService {
         hasHubApiKey: hub.hasApiKey,
         hubWebhookUrl: hub.webhookUrl,
         hasHubWebhookSecret: Boolean(hub.webhookSecret),
-        hubError: `Não foi possível conectar ao Automatas Hub: ${err.message}`
+        hubError
       };
     }
   }
@@ -1132,11 +1629,43 @@ class MetaWhatsAppService {
         const wbData = await wbResp.json().catch(() => ({}));
         if (wbResp.ok && wbData.success !== false) {
           webhookSynced = true;
+          this.recordWebhookLog({
+            direcao: 'outbound',
+            origem: 'envio_hub',
+            endpoint: 'PATCH /api/hub/v1/webhook',
+            status: 'webhook_sync_ok',
+            type: 'webhook_sync',
+            texto: targetWebhookUrl,
+            httpStatus: wbResp.status,
+            motivo: 'URL de webhook registrada com sucesso no Automatas Hub'
+          });
         } else {
-          warnings.push(wbData.error || `Falha HTTP ${wbResp.status} ao registrar webhook no Hub Automatas.`);
+          const errMsg = wbData.error || `Falha HTTP ${wbResp.status} ao registrar webhook no Hub Automatas.`;
+          this.recordWebhookLog({
+            direcao: 'outbound',
+            origem: 'envio_hub',
+            endpoint: 'PATCH /api/hub/v1/webhook',
+            status: 'webhook_sync_erro',
+            type: 'webhook_sync',
+            texto: targetWebhookUrl,
+            httpStatus: wbResp.status,
+            motivo: errMsg
+          });
+          warnings.push(errMsg);
         }
       } catch (err) {
-        warnings.push(`Não foi possível registrar webhook no Hub Automatas: ${err.message}`);
+        const errMsg = `Não foi possível registrar webhook no Hub Automatas: ${err.message}`;
+        this.recordWebhookLog({
+          direcao: 'outbound',
+          origem: 'envio_hub',
+          endpoint: 'PATCH /api/hub/v1/webhook',
+          status: 'webhook_sync_erro',
+          type: 'webhook_sync',
+          texto: targetWebhookUrl,
+          httpStatus: 0,
+          motivo: errMsg
+        });
+        warnings.push(errMsg);
       }
     }
 
@@ -1165,11 +1694,30 @@ class MetaWhatsAppService {
       });
       const data = await resp.json().catch(() => ({}));
       if (!resp.ok || data.success === false || !data.ticket) {
+        const errMsg = data.error || `HTTP ${resp.status} ao gerar ticket de conexão no Automatas Hub`;
+        this.recordWebhookLog({
+          direcao: 'outbound',
+          origem: 'envio_hub',
+          endpoint: 'POST /api/hub/v1/connect-ticket',
+          status: 'envio_erro',
+          type: 'connect_ticket',
+          httpStatus: resp.status,
+          motivo: errMsg
+        });
         return {
           sucesso: false,
-          erro: data.error || `HTTP ${resp.status} ao gerar ticket de conexão no Automatas Hub`
+          erro: errMsg
         };
       }
+      this.recordWebhookLog({
+        direcao: 'outbound',
+        origem: 'envio_hub',
+        endpoint: 'POST /api/hub/v1/connect-ticket',
+        status: 'enviado_sucesso',
+        type: 'connect_ticket',
+        httpStatus: resp.status,
+        motivo: 'Ticket de uso único gerado com sucesso'
+      });
       return {
         sucesso: true,
         ticket: data.ticket,
@@ -1179,6 +1727,15 @@ class MetaWhatsAppService {
         siteUrl: hub.siteUrl
       };
     } catch (err) {
+      this.recordWebhookLog({
+        direcao: 'outbound',
+        origem: 'envio_hub',
+        endpoint: 'POST /api/hub/v1/connect-ticket',
+        status: 'envio_erro',
+        type: 'connect_ticket',
+        httpStatus: 0,
+        motivo: err.message
+      });
       return { sucesso: false, erro: `Falha ao gerar ticket de conexão: ${err.message}` };
     }
   }
